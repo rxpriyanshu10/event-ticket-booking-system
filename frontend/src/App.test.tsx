@@ -341,3 +341,76 @@ test("management denies direct user navigation", async () => {
   expect(screen.queryByText("Create event")).toBeNull();
   expect(screen.queryByText("Manage events")).toBeNull();
 });
+test("management creates and replaces metadata in IST without updating seats", async () => {
+  const writes: unknown[] = [];
+  visit(
+    (path, init) => {
+      if (init.body)
+        writes.push([path, init.method, JSON.parse(String(init.body))]);
+      return json(init.body ? show : [show]);
+    },
+    "/admin",
+    "ADMIN",
+  );
+  await screen.findByText(show.name);
+  click("Create event");
+  fill("Event code", "SUN");
+  fill("Event name", show.name);
+  fill("Venue", show.venue);
+  fill("Category", show.category);
+  fill("Starts (IST)", "2099-02-05T19:30");
+  fill("Price ₹", "199.99");
+  fill("Available seats", "8");
+  click("Save event");
+  const { id, ...data } = show;
+  await waitFor(() => expect(writes).toEqual([["/api/events", "POST", data]]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  click("Edit");
+  expect(screen.queryByLabelText("Available seats")).toBeNull();
+  fill("Price ₹", "0");
+  click("Save event");
+  const { availableSeats, ...metadata } = data;
+  await waitFor(() =>
+    expect(writes[1]).toEqual([
+      "/api/events/2",
+      "PUT",
+      { ...metadata, ticketPricePaise: 0 },
+    ]),
+  );
+});
+test("management adds seats separately and confirms deletion with conflicts and 204", async () => {
+  let deletes = 0;
+  const http = visit(
+    (path, init) => {
+      if (init.method === "DELETE")
+        return ++deletes === 1
+          ? json({ error: "Confirmed bookings prevent deletion" }, 409)
+          : new Response(null, { status: 204 });
+      return json(deletes === 2 ? [] : [show]);
+    },
+    "/admin",
+    "ADMIN",
+  );
+  await screen.findByText(show.name);
+  click("Add seats");
+  fill("Seats to add", "3");
+  click("Confirm addition");
+  await waitFor(() =>
+    expect(
+      http.mock.calls.some(
+        ([url, init]) =>
+          url === "/api/events/2/add-seats" &&
+          init?.method === "POST" &&
+          init.body === '{"seats":3}',
+      ),
+    ).toBe(true),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  click("Delete");
+  expect(deletes).toBe(0);
+  click("Confirm deletion");
+  await screen.findByText("Confirmed bookings prevent deletion");
+  click("Confirm deletion");
+  await screen.findByText("No upcoming events");
+  expect(deletes).toBe(2);
+});
