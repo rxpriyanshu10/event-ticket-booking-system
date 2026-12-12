@@ -334,3 +334,10 @@ test("history retries errors and handles empty data", async () => {
   click("Retry");
   await screen.findByText("No bookings yet");
 });
+
+test("management denies direct user navigation", async () => {
+  visit(() => json([show]), "/admin");
+  await screen.findByText(show.name);
+  expect(screen.queryByText("Create event")).toBeNull();
+  expect(screen.queryByText("Manage events")).toBeNull();
+});
