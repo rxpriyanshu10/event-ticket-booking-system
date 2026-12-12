@@ -5,6 +5,7 @@ import { SignJWT } from "jose";
 import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { Prisma, PrismaClient } from "./generated/prisma/client.js";
+import { authenticate } from "./authenticate.js";
 
 function developmentDatabase() {
   if (process.env.NODE_ENV === "test" || process.env.VITEST) {
@@ -74,6 +75,9 @@ export function createApp(db = developmentDatabase()) {
       .sign(key);
     return res.json({ token });
   });
+
+  // Register protected API routes after this boundary.
+  app.use("/api", authenticate(key));
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error.type === "entity.parse.failed") {

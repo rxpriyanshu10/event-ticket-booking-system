@@ -3,8 +3,8 @@
 This Incubyte TDD assessment will let users discover events, book tickets and
 cancel eligible bookings. Administrators will manage events and seat availability.
 
-The backend has a route-free Express app and a Prisma User migration. There are
-no registration endpoints or acceptance tests yet.
+The backend currently implements registration and login. The test suite exercises
+the Express app directly with Supertest and an isolated PostgreSQL database.
 
 ## Development
 
@@ -17,7 +17,23 @@ npx prisma generate
 npm run typecheck
 ```
 
-Use `npm test` or `npm run test:watch` once tests exist.
+After the database setup below, run `npm test` or `npm run test:watch`.
+
+## Authentication
+
+Both public routes accept JSON with only `email` and `password`. Email addresses
+are trimmed and lowercased. Passwords must be at least eight characters long.
+Invalid payloads return 400.
+
+- `POST /api/auth/register` returns 201 with `id`, `email` and `role`. PostgreSQL
+  enforces unique emails even for simultaneous requests. Conflicts return 409.
+- `POST /api/auth/login` verifies the Argon2id hash and returns a `token` on success.
+  Unknown accounts and incorrect passwords receive the same 401 response.
+
+Send the token in `Authorization: Bearer <token>`. The API checks the HS256 signature,
+expiration and user ID. Tokens last one hour and omit roles. Mount protected routes
+after the authentication middleware in `createApp` to use `res.locals.userId`.
+Only the tests mount a protected route at this stage.
 
 ## Local PostgreSQL
 
@@ -68,3 +84,5 @@ lists PostgreSQL through version 18. Official support for 19 remains unconfirmed
 I used ChatGPT for requirements analysis, architecture evaluation, workflow design
 and proposal review. OpenAI Codex inspected the local environment and helped set up
 TypeScript, Vitest, database provisioning, Prisma and the Express test boundary.
+I also used Codex to write and run the authentication tests, implement registration,
+login and token verification, and check database isolation and cleanup.
