@@ -34,8 +34,14 @@ for significant design or scope changes, and record decisions when they are made
 
 ## Review and attribution
 
-- Present the diff, verification results and proposed message before each commit.
-  Obtain explicit approval for every commit and separate permission for remote actions.
+- Within the explicitly approved authentication batch, review diffs and verification
+  results and commit small Red, Green, regression and justified refactoring steps
+  without separate approvals. Commit already-passing examples as regression coverage.
+  Resolve routine details within the agreed scope. Pause for significant unresolved
+  decisions, security issues, infrastructure blockers or ambiguous requirements.
+- This authorization ends when the authentication batch is complete. Outside it,
+  present the diff, results and proposed message for explicit approval before each
+  commit. Always obtain separate permission for remote actions.
 - Preserve genuine Red and Green commits. Commit refactoring only when justified.
   Never fabricate or backdate work, results, reasoning or personal reflections.
 - Preserve complete native AI histories for every session under `prompts/` for submission.
