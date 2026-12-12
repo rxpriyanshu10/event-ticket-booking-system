@@ -244,3 +244,23 @@ test("PUT requires a current admin", async () => {
   await update(original.id, { ...metadata(), name: "Changed" }).expect(403);
   await list().expect(200, [original]);
 });
+
+const remove = (id: number) => api.delete(`/api/events/${id}`).auth(token, { type: "bearer" });
+
+test("DELETE removes the event from storage, listing and search", async () => {
+  const { id } = (await create(event()).expect(201)).body;
+  await remove(id).expect(204, "");
+  expect(await fixture.db.event.findUnique({ where: { id } })).toBeNull();
+  await list().expect(200, []);
+  await search({ name: "Winter" }).expect(200, []);
+  await remove(id).expect(404, { error: "Event not found" });
+  await remove(-1).expect(400);
+});
+
+test("DELETE requires a current admin", async () => {
+  const original = (await create(event()).expect(201)).body;
+  await api.delete(`/api/events/${original.id}`).expect(401);
+  await ordinaryUser();
+  await remove(original.id).expect(403);
+  await list().expect(200, [original]);
+});
