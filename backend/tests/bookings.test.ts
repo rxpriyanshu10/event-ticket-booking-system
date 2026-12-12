@@ -234,3 +234,18 @@ test("booking insertion failure rolls back the observed inventory deduction", as
   expect(await bookings()).toEqual([]);
   await inventory(3, []);
 });
+
+test("seat additions reserve restoration headroom for confirmed tickets", async () => {
+  await book(2).expect(201);
+  await add(max - 3).expect(200);
+  await add(1).expect(409);
+  await inventory(max, [2]);
+});
+
+test("a simultaneous purchase cannot free headroom for an overflowing addition", async () => {
+  await add(max - 3).expect(200);
+  await book(1).expect(201);
+  const results = await compete([book(2), add(1)]);
+  expect(results.map((r) => r.status)).toEqual([201, 409]);
+  await inventory(max, [1, 2]);
+});
