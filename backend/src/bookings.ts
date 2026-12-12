@@ -32,6 +32,28 @@ function book(db: PrismaClient, userId: number, eventId: number, tickets: number
   });
 }
 
+function cancel(db: PrismaClient, userId: number, bookingId: number) {
+  return db.$transaction(async (tx) => {
+    const owned = { id: bookingId, userId };
+    const booking = await tx.booking.findUnique({ where: owned, select: { eventId: true } });
+    if (!booking) return { code: 404, error: "Booking not found" };
+
+    // The lookup establishes ownership only. Decide status after locking the event.
+    const event = await lockEvent(tx, booking.eventId);
+    if (!event || event.startsAt <= new Date()) return { code: 409, error: "Event has started" };
+    const [cancelled] = await tx.booking.updateManyAndReturn({
+      where: { ...owned, status: "CONFIRMED" },
+      data: { status: "CANCELLED" },
+    });
+    if (!cancelled) return { code: 409, error: "Booking already cancelled" };
+    await tx.event.update({
+      where: { id: booking.eventId },
+      data: { availableSeats: { increment: cancelled.tickets } },
+    });
+    return cancelled;
+  });
+}
+
 export function bookingRoutes(db: PrismaClient) {
   const router = express.Router();
   router.post("/events/:id/book", express.json(), async (req, res) => {
@@ -42,6 +64,14 @@ export function bookingRoutes(db: PrismaClient) {
     const result = await book(db, res.locals.userId, eventId.data, input.data.tickets);
     if ("error" in result) return res.status(result.code).json({ error: result.error });
     return res.status(201).json(serialize(result));
+  });
+
+  router.post("/bookings/:id/cancel", async (req, res) => {
+    const bookingId = id.safeParse(req.params.id);
+    if (!bookingId.success) return res.status(400).json({ error: "Invalid booking ID" });
+    const result = await cancel(db, res.locals.userId, bookingId.data);
+    if ("error" in result) return res.status(result.code).json({ error: result.error });
+    return res.json(serialize(result));
   });
   return router;
 }
