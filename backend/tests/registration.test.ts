@@ -57,3 +57,33 @@ test.each(["sequential", "concurrent"])("%s duplicate registration preserves one
     await cleanup();
   }
 });
+
+test.each([
+  ["missing email", (_email: string) => ({ password: randomUUID() })],
+  ["missing password", (email: string) => ({ email })],
+  ["invalid email", (email: string) => ({ email: email.replace("@", ""), password: randomUUID() })],
+  ["short password", (email: string) => ({ email, password: randomUUID().slice(0, 7) })],
+  ["admin injection", (email: string) => ({ email, password: randomUUID(), role: "ADMIN" })],
+  ["unexpected field", (email: string) => ({ email, password: randomUUID(), extra: true })],
+  ["malformed JSON", (email: string) => `{"email":"${email}",`],
+] as const)("rejects %s without creating a user", async (_, payload) => {
+  const { db, email, cleanup } = await openTestDatabase();
+  try {
+    const response = await request(app).post("/api/auth/register")
+      .type("json").send(payload(email));
+    expect(response.status).toBe(400);
+    expect(await db.user.count({ where: { email: { in: [email, email.replace("@", ""), ""] } } })).toBe(0);
+  } finally {
+    await cleanup();
+  }
+});
+
+test("accepts an eight-character password", async () => {
+  const { email, cleanup } = await openTestDatabase();
+  try {
+    await request(app).post("/api/auth/register")
+      .send({ email, password: randomUUID().slice(0, 8) }).expect(201);
+  } finally {
+    await cleanup();
+  }
+});
