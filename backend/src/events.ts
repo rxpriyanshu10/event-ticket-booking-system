@@ -21,6 +21,7 @@ const literal = text.transform((s) => s.replace(/[\\%_]/g, "\\$&"));
 const price = z.string().regex(/^\d+$/).transform(Number).pipe(quantity);
 const eventId = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(quantity);
 const metadata = newEvent.omit({ availableSeats: true });
+const addition = z.strictObject({ seats: quantity.positive() });
 const filters = z.strictObject({
   name: literal.optional(),
   venue: literal.optional(),
@@ -85,6 +86,23 @@ export function eventRoutes(db: PrismaClient) {
     if (!id.success) return res.status(400).json({ error: "Invalid event ID" });
     await db.event.delete({ where: { id: id.data } });
     return res.status(204).end();
+  });
+
+  router.post("/:id/add-seats", admin, express.json(), async (req, res) => {
+    const id = eventId.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: "Invalid event ID" });
+    const input = addition.safeParse(req.body);
+    if (!input.success) return res.status(400).json(invalid(input.error));
+    const { seats } = input.data;
+
+    // PostgreSQL checks remaining headroom and increments in the same UPDATE.
+    const [event] = await db.event.updateManyAndReturn({
+      where: { id: id.data, availableSeats: { lte: maxInt - seats } },
+      data: { availableSeats: { increment: seats } },
+    });
+    if (event) return res.json(event);
+    await db.event.findUniqueOrThrow({ where: { id: id.data }, select: { id: true } });
+    return res.status(409).json({ error: "Seat addition exceeds the inventory limit" });
   });
 
   router.get(["/", "/search"], async (req, res) => {
