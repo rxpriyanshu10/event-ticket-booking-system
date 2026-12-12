@@ -264,3 +264,43 @@ test("DELETE requires a current admin", async () => {
   await remove(original.id).expect(403);
   await list().expect(200, [original]);
 });
+
+const addSeats = (id: number, seats: unknown) => api.post(`/api/events/${id}/add-seats`)
+  .auth(token, { type: "bearer" }).send({ seats });
+
+test("add-seats returns updated inventory and preserves concurrent increments", async () => {
+  const original = (await create({ ...event(), availableSeats: 0 }).expect(201)).body;
+  await addSeats(original.id, 1).expect(200, { ...original, availableSeats: 1 });
+  const responses = await Promise.all([2, 3, 4, 5].map((n) => addSeats(original.id, n)));
+  expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+  await list().expect(200, [{ ...original, availableSeats: 15 }]);
+});
+
+test("add-seats rejects invalid input and preserves inventory", async () => {
+  const original = (await create(event()).expect(201)).body;
+  for (const seats of [0, -1, 0.5, "3", null, undefined, true, max + 1]) {
+    await addSeats(original.id, seats).expect(400);
+  }
+  await list().expect(200, [original]);
+});
+
+test("add-seats guards the integer limit across concurrent writers", async () => {
+  const original = (await create({ ...event(), availableSeats: max - 1 }).expect(201)).body;
+  const responses = await Promise.all([addSeats(original.id, 1), addSeats(original.id, 1)]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
+  await addSeats(original.id, 1).expect(409);
+  await list().expect(200, [{ ...original, availableSeats: max }]);
+});
+
+test("add-seats distinguishes missing and invalid IDs", async () => {
+  await addSeats(max, 1).expect(404, { error: "Event not found" });
+  await addSeats(0, 1).expect(400);
+});
+
+test("add-seats requires current admin privileges", async () => {
+  const original = (await create(event()).expect(201)).body;
+  await api.post(`/api/events/${original.id}/add-seats`).send({ seats: 1 }).expect(401);
+  await ordinaryUser();
+  await addSeats(original.id, 1).expect(403);
+  await list().expect(200, [original]);
+});
