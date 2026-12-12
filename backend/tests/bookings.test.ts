@@ -249,3 +249,64 @@ test("a simultaneous purchase cannot free headroom for an overflowing addition",
   expect(results.map((r) => r.status)).toEqual([201, 409]);
   await inventory(max, [1, 2]);
 });
+
+const cancel = (id: number, token = owner) =>
+  api.post(`/api/bookings/${id}/cancel`).auth(token, { type: "bearer" });
+
+test("cancel restores the entire original quantity once and preserves historical money", async () => {
+  const original = (await book(2).expect(201)).body;
+  await update({ ticketPricePaise: 8300 }).expect(200);
+  await add(max - 3).expect(200);
+  await cancel(original.id).expect(200, { ...original, status: "CANCELLED" });
+  await cancel(original.id).expect(409);
+  await inventory(max, []);
+  expect(await bookings()).toEqual([{
+    ...original, bookedAt: now, totalPaise: 39998n, status: "CANCELLED",
+  }]);
+});
+
+test("cancel requires authentication and conceals other users' bookings even from admins", async () => {
+  const mine = (await book(1).expect(201)).body;
+  const theirs = (await book(1, admin).expect(201)).body;
+  await api.post(`/api/bookings/${mine.id}/cancel`).expect(401);
+  await cancel(0).expect(400);
+  const missing = await cancel(max).expect(404);
+  expect(missing.body.error).toMatch(/booking/i);
+  await cancel(mine.id, admin).expect(404, missing.body);
+  await cancel(theirs.id).expect(404, missing.body);
+  await inventory(3, [1, 1]);
+  await cancel(theirs.id, admin).expect(200);
+  await inventory(3, [1]);
+});
+
+test("cancel refuses an event that starts before the lock is acquired or is past", async () => {
+  const original = (await book(1).expect(201)).body;
+  const [response] = await compete([cancel(original.id)], () => vi.setSystemTime(start));
+  expect(response.status).toBe(409);
+  vi.setSystemTime(start.getTime() + 1);
+  await cancel(original.id).expect(409);
+  await inventory(3, [1]);
+});
+
+test("concurrent cancellations restore seats once", async () => {
+  const original = (await book(2).expect(201)).body;
+  const results = await compete([cancel(original.id), cancel(original.id)]);
+  expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  expect((await bookings()).map((row) => row.status)).toEqual(["CANCELLED"]);
+  await inventory(3, []);
+});
+
+test("cancel, purchase and seat addition serialize on the same event", async () => {
+  const original = (await book(3).expect(201)).body;
+  const results = await compete([cancel(original.id), book(2, admin), add(4)]);
+  expect(results.map((r) => r.status)).toEqual([200, 201, 200]);
+  expect((await bookings()).map((row) => row.status)).toEqual(["CANCELLED", "CONFIRMED"]);
+  await inventory(7, [2]);
+});
+
+test("cancel rolls back a status change when seat restoration fails", async () => {
+  const original = (await book(2).expect(201)).body;
+  await failSecondWrite("restore", () => cancel(original.id));
+  await inventory(3, [2]);
+  expect((await bookings())[0].status).toBe("CONFIRMED");
+});
