@@ -80,6 +80,13 @@ export function eventRoutes(db: PrismaClient) {
     return res.json(event);
   });
 
+  router.delete("/:id", admin, async (req, res) => {
+    const id = eventId.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: "Invalid event ID" });
+    await db.event.delete({ where: { id: id.data } });
+    return res.status(204).end();
+  });
+
   router.get(["/", "/search"], async (req, res) => {
     const input = filters.safeParse(req.path === "/" ? {} : req.query);
     if (!input.success) return res.status(400).json(invalid(input.error));
