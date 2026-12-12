@@ -4,6 +4,7 @@ import { authRoutes } from "./auth.js";
 import express, { type ErrorRequestHandler } from "express";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { authenticate } from "./authenticate.js";
+import { eventRoutes } from "./events.js";
 
 function developmentDatabase() {
   if (process.env.NODE_ENV === "test" || process.env.VITEST) {
@@ -27,6 +28,7 @@ export function createApp(db = developmentDatabase()) {
 
   // Register protected API routes after this boundary.
   app.use("/api", authenticate(key));
+  app.use("/api/events", eventRoutes(db));
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error.type === "entity.parse.failed") {
