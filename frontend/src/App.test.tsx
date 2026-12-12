@@ -156,3 +156,55 @@ test("discover loads, explains failure and can retry into an empty list", async 
   click("Retry");
   await screen.findByText("No upcoming events");
 });
+
+test("search combines all filters in paise, clears one and resets", async () => {
+  const http = visit((path) => json(path === "/api/events" ? [show] : []));
+  await screen.findByText(show.name);
+  click("Filters");
+  fill("Event name", "Sun");
+  fill("Venue", "Hall");
+  fill("Category", "Music");
+  fill("Minimum ₹", "0.29");
+  fill("Maximum ₹", "299.5");
+  fill("From (IST)", "2030-01-01");
+  fill("To (IST)", "2030-01-31");
+  await screen.findByText("No matching events");
+  const latest = () =>
+    Object.fromEntries(
+      new URL(http.mock.calls.at(-1)![0], "http://localhost").searchParams,
+    );
+  expect(latest()).toEqual({
+    name: "Sun",
+    venue: "Hall",
+    category: "Music",
+    minPricePaise: "29",
+    maxPricePaise: "29950",
+    startDate: "2030-01-01",
+    endDate: "2030-01-31",
+  });
+  fill("Venue", "");
+  await waitFor(() => expect(latest()).not.toHaveProperty("venue"));
+  expect(latest().name).toBe("Sun");
+  click("Reset all");
+  await screen.findByText(show.name);
+});
+test("search ignores slower results and rejects fractional paise", async () => {
+  let finish!: (r: Response) => void;
+  visit((path) =>
+    path.endsWith("old")
+      ? new Promise<Response>((r) => (finish = r))
+      : json([
+          { ...show, name: path.endsWith("new") ? "New show" : "Initial" },
+        ]),
+  );
+  await screen.findByText("Initial");
+  fill("Event name", "old");
+  await waitFor(() => expect(finish).toBeDefined());
+  fill("Event name", "new");
+  await screen.findByText("New show");
+  finish(json([show]));
+  click("Filters");
+  fill("Minimum ₹", "1.234");
+  await screen.findByText(/two decimal places/);
+  expect(screen.queryByText(show.name)).toBeNull();
+});
