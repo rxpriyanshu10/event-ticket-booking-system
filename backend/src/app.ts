@@ -3,7 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { argon2id, hash } from "argon2";
 import express, { type ErrorRequestHandler } from "express";
 import { z } from "zod";
-import { PrismaClient } from "./generated/prisma/client.js";
+import { Prisma, PrismaClient } from "./generated/prisma/client.js";
 
 if (existsSync(".env")) process.loadEnvFile();
 const connectionString = process.env.NODE_ENV === "test"
@@ -27,11 +27,19 @@ app.post("/api/auth/register", express.json(), async (req, res) => {
 
   const { email, password } = result.data;
   const passwordHash = await hash(password, { type: argon2id });
-  const user = await db.user.create({
-    data: { email, passwordHash, role: "USER" },
-    select: { id: true, email: true, role: true },
-  });
-  return res.status(201).json(user);
+  try {
+    const user = await db.user.create({
+      data: { email, passwordHash, role: "USER" },
+      select: { id: true, email: true, role: true },
+    });
+    return res.status(201).json(user);
+  } catch (error) {
+    // Email is the only unique field supplied by this insert.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return res.status(409).json({ error: "Email already registered" });
+    }
+    throw error;
+  }
 });
 
 const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
