@@ -65,7 +65,9 @@ Example creation body
 
 - The currency is INR. All API and storage amounts are integer **paise**.
   For example, 19999 means ₹199.99. Prices and available seats each range from
-  0 to 2,147,483,647. The conditional database increment prevents overflow.
+  0 to 2,147,483,647. Seat additions lock the event, sum confirmed tickets and
+  check available plus confirmed plus the requested increment against that limit.
+  This leaves room to restore every reservation without storing a second counter.
 - Text is trimmed and required. Codes are uppercased before insertion or update.
   Invalid input returns 400, missing events 404 and duplicate codes or additions
   exceeding the inventory limit 409.

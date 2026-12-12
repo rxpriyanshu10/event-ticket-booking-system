@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
+import { lockEvent } from "./inventory.js";
 
 const maxInt = 2_147_483_647;
 const quantity = z.int().min(0).max(maxInt);
@@ -95,14 +96,23 @@ export function eventRoutes(db: PrismaClient) {
     if (!input.success) return res.status(400).json(invalid(input.error));
     const { seats } = input.data;
 
-    // PostgreSQL checks remaining headroom and increments in the same UPDATE.
-    const [event] = await db.event.updateManyAndReturn({
-      where: { id: id.data, availableSeats: { lte: maxInt - seats } },
-      data: { availableSeats: { increment: seats } },
+    const updated = await db.$transaction(async (tx) => {
+      const event = await lockEvent(tx, id.data);
+      if (!event) return null;
+      const { _sum } = await tx.booking.aggregate({
+        where: { eventId: id.data, status: "CONFIRMED" },
+        _sum: { tickets: true },
+      });
+      const capacity = event.availableSeats + (_sum.tickets ?? 0);
+      if (capacity > maxInt - seats) return "overflow";
+      return tx.event.update({
+        where: { id: id.data },
+        data: { availableSeats: { increment: seats } },
+      });
     });
-    if (event) return res.json(event);
-    await db.event.findUniqueOrThrow({ where: { id: id.data }, select: { id: true } });
-    return res.status(409).json({ error: "Seat addition exceeds the inventory limit" });
+    if (!updated) return res.status(404).json({ error: "Event not found" });
+    if (updated === "overflow") return res.status(409).json({ error: "Seat addition exceeds the inventory limit" });
+    return res.json(updated);
   });
 
   router.get(["/", "/search"], async (req, res) => {
