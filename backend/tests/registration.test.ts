@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { verify } from "argon2";
 import request from "supertest";
 import { expect, test } from "vitest";
-import { app } from "../src/app.js";
+import { createApp } from "../src/app.js";
 import { openTestDatabase } from "./database.js";
 
 test("registers an ordinary user with a protected password and returns only public fields", async () => {
@@ -10,6 +10,7 @@ test("registers an ordinary user with a protected password and returns only publ
   const password = randomUUID();
 
   try {
+    const app = createApp(db);
     const response = await request(app)
       .post("/api/auth/register")
       .send({ email: `  ${email.toUpperCase()}  `, password });
@@ -36,10 +37,10 @@ test("registers an ordinary user with a protected password and returns only publ
 
 test.each(["sequential", "concurrent"])("%s duplicate registration preserves one account", async (mode) => {
   const { db, email, cleanup } = await openTestDatabase();
-  const register = (address: string) =>
-    request(app).post("/api/auth/register").send({ email: address, password: randomUUID() });
-
   try {
+    const app = createApp(db);
+    const register = (address: string) =>
+      request(app).post("/api/auth/register").send({ email: address, password: randomUUID() });
     const variant = `  ${email.toUpperCase()}  `;
     const responses = mode === "concurrent"
       ? await Promise.all([register(email), register(variant)])
@@ -69,6 +70,7 @@ test.each([
 ] as const)("rejects %s without creating a user", async (_, payload) => {
   const { db, email, cleanup } = await openTestDatabase();
   try {
+    const app = createApp(db);
     const response = await request(app).post("/api/auth/register")
       .type("json").send(payload(email));
     expect(response.status).toBe(400);
@@ -79,11 +81,16 @@ test.each([
 });
 
 test("accepts an eight-character password", async () => {
-  const { email, cleanup } = await openTestDatabase();
+  const { db, email, cleanup } = await openTestDatabase();
   try {
+    const app = createApp(db);
     await request(app).post("/api/auth/register")
       .send({ email, password: randomUUID().slice(0, 8) }).expect(201);
   } finally {
     await cleanup();
   }
+});
+
+test("tests cannot start the app with the default development connection", () => {
+  expect(() => createApp()).toThrow("Tests must supply an isolated database");
 });
