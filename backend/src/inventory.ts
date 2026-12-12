@@ -4,7 +4,7 @@ import type { Event, Prisma } from "./generated/prisma/client.js";
 // Read the clock only after PostgreSQL has granted this lock.
 export async function lockEvent(tx: Prisma.TransactionClient, id: number) {
   const [event] = await tx.$queryRaw<Event[]>`
-    SELECT * FROM "Event" WHERE id = ${id} FOR UPDATE
+    SELECT * FROM "Event" WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE
   `;
   return event;
 }

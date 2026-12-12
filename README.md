@@ -46,7 +46,7 @@ All six routes require a bearer token. The four writes require an administrator.
 | `GET /api/events` | Return a JSON array of upcoming events in ascending start time and then ID order. |
 | `GET /api/events/search` | Filter the same collection. Empty results return 200 and an empty array. |
 | `PUT /api/events/:id` | Replace all six metadata fields. Omit `availableSeats` or the request fails. Returns the updated event. |
-| `DELETE /api/events/:id` | Delete the event and return 204. |
+| `DELETE /api/events/:id` | Return 204 for physical deletion or archival, 409 while tickets are confirmed. |
 | `POST /api/events/:id/add-seats` | Send only `{"seats": 10}` with a positive integer. Returns the updated event. |
 
 Example creation body
@@ -82,8 +82,14 @@ Example creation body
   midnight following the end date. Either bound can stand alone. Inverted ranges
   return 400. Without filters, search matches the listing.
 
-Before adding bookings, revisit deletion and rescheduling to preserve history
-and protect confirmed reservations. No booking records or cascades exist yet.
+### Booking history policy
+
+We chose to physically delete events with no history, reject deletion with
+confirmed bookings and archive events with only cancelled history. Archived
+events retain their unique code and disappear from public collections and event
+operations. No booking is cascade-deleted. Confirmed tickets also prevent changing
+the start instant. Other details, including price, remain editable. History shows
+current event metadata and the original purchase amounts.
 
 ## Booking amounts
 
@@ -106,6 +112,15 @@ The app samples its UTC clock immediately after acquiring the lock and requires
 that instant to precede the start. This is the eligibility and booking time, not
 the later commit time. The lock protects the price and seats through the decrement
 and booking insert. A failed insert rolls back the decrement.
+
+Updates, seat additions, deletion and cancellation acquire the same event lock.
+The cancellation lookup first checks ownership without taking a booking lock.
+After acquiring the event lock it checks the cutoff and conditionally changes
+CONFIRMED to CANCELLED. Only a successful transition restores seats, in that
+same transaction. This order prevents a booking lock followed by an event lock.
+The tests hold the event from a separate connection and observe blocked backend
+processes before release. Test-only triggers fail the second write and use a
+nontransactional sequence to prove that the first write was visible before rollback.
 
 ## Local PostgreSQL
 

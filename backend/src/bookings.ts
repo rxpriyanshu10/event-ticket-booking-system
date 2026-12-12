@@ -40,7 +40,8 @@ function cancel(db: PrismaClient, userId: number, bookingId: number) {
 
     // The lookup establishes ownership only. Decide status after locking the event.
     const event = await lockEvent(tx, booking.eventId);
-    if (!event || event.startsAt <= new Date()) return { code: 409, error: "Event has started" };
+    if (!event) return { code: 409, error: "Booking already cancelled" };
+    if (event.startsAt <= new Date()) return { code: 409, error: "Event has started" };
     const [cancelled] = await tx.booking.updateManyAndReturn({
       where: { ...owned, status: "CONFIRMED" },
       data: { status: "CANCELLED" },

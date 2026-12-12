@@ -30,6 +30,7 @@ model Event {
   startsAt         DateTime  @db.Timestamptz(3)
   ticketPricePaise Int
   availableSeats   Int
+  deletedAt        DateTime? @db.Timestamptz(3)
   bookings         Booking[]
 }
 

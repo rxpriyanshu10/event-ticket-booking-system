@@ -64,7 +64,7 @@ test("creates an event and stores the normalized code and UTC instant", async ()
   expect(response.status).toBe(201);
   expect(response.body).toEqual({ ...body, id: expect.any(Number) });
   expect(await fixture.db.event.findUnique({ where: { code: body.code } }))
-    .toEqual({ ...response.body, startsAt: new Date(body.startsAt) });
+    .toEqual({ ...response.body, startsAt: new Date(body.startsAt), deletedAt: null });
 });
 
 test("creation requires a token and a current admin role despite an ADMIN claim", async () => {

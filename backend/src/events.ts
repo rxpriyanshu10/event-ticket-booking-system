@@ -69,7 +69,7 @@ export function eventRoutes(db: PrismaClient) {
   router.post("/", admin, express.json(), async (req, res) => {
     const input = newEvent.safeParse(req.body);
     if (!input.success) return res.status(400).json(invalid(input.error));
-    const event = await db.event.create({ data: input.data });
+    const event = await db.event.create({ data: input.data, omit: { deletedAt: true } });
     return res.status(201).json(event);
   });
 
@@ -88,7 +88,7 @@ export function eventRoutes(db: PrismaClient) {
         });
         if (confirmed) return "reserved";
       }
-      return tx.event.update({ where: { id: id.data }, data: input.data });
+      return tx.event.update({ where: { id: id.data }, data: input.data, omit: { deletedAt: true } });
     });
     if (!event) return res.status(404).json({ error: "Event not found" });
     if (event === "reserved") return res.status(409).json({ error: "Confirmed bookings prevent rescheduling" });
@@ -98,7 +98,24 @@ export function eventRoutes(db: PrismaClient) {
   router.delete("/:id", admin, async (req, res) => {
     const id = eventId.safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: "Invalid event ID" });
-    await db.event.delete({ where: { id: id.data } });
+    const outcome = await db.$transaction(async (tx) => {
+      const event = await lockEvent(tx, id.data);
+      if (!event) return "missing";
+      const history = await tx.booking.groupBy({
+        by: ["status"],
+        where: { eventId: event.id },
+      });
+      if (history.some((row) => row.status === "CONFIRMED")) return "reserved";
+      const where = { id: event.id };
+      if (history.length) {
+        await tx.event.update({ where, data: { deletedAt: new Date() } });
+      } else {
+        await tx.event.delete({ where });
+      }
+      return "deleted";
+    });
+    if (outcome === "missing") return res.status(404).json({ error: "Event not found" });
+    if (outcome === "reserved") return res.status(409).json({ error: "Confirmed bookings prevent deletion" });
     return res.status(204).end();
   });
 
@@ -120,6 +137,7 @@ export function eventRoutes(db: PrismaClient) {
       if (capacity > maxInt - seats) return "overflow";
       return tx.event.update({
         where: { id: id.data },
+        omit: { deletedAt: true },
         data: { availableSeats: { increment: seats } },
       });
     });
@@ -133,7 +151,9 @@ export function eventRoutes(db: PrismaClient) {
     if (!input.success) return res.status(400).json(invalid(input.error));
     const { name, venue, category, minPricePaise, maxPricePaise, startDate, endDate } = input.data;
     const events = await db.event.findMany({
+      omit: { deletedAt: true },
       where: {
+        deletedAt: null,
         name: name && { contains: name, mode: "insensitive" },
         venue: venue && { contains: venue, mode: "insensitive" },
         category: category && { equals: category, mode: "insensitive" },
