@@ -13,7 +13,7 @@ export function authRoutes(db: PrismaClient, key: Uint8Array) {
     }
 
     try {
-      const user = await createAccount(db, result.data);
+      const user = await createAccount(db, { ...result.data, role: "USER" });
       return res.status(201).json(user);
     } catch (error) {
       // Email is the only unique field supplied by this insert.

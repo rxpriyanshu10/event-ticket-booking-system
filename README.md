@@ -86,6 +86,23 @@ We tested a scoped override to 3.22.1 for
 This departs from the upstream pin. Recheck generation, migrations and tests
 when upgrading Prisma and remove the override once the pin is patched.
 
+## Provision an administrator
+
+From `backend` in a fresh local PowerShell session, confirm that `DATABASE_URL`
+targets development. Use an unused email and a strong, unique password. The
+command creates a new administrator and never promotes or overwrites an account.
+Keep credentials out of files, command history and chat.
+
+```powershell
+try {
+  $env:ADMIN_EMAIL = Read-Host "Admin email"
+  $env:ADMIN_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Admin password" -AsSecureString)).Password
+  npm run admin:create
+} finally {
+  Remove-Item Env:ADMIN_EMAIL,Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue
+}
+```
+
 ## My AI Usage
 
 I used ChatGPT for requirements analysis, architecture evaluation, workflow design
