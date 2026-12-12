@@ -310,3 +310,33 @@ test("cancel rolls back a status change when seat restoration fails", async () =
   await inventory(3, [2]);
   expect((await bookings())[0].status).toBe("CONFIRMED");
 });
+
+const history = (token = owner) => api.get("/api/bookings/me").auth(token, { type: "bearer" });
+
+test("history requires authentication and never accepts a user selector", async () => {
+  await api.get("/api/bookings/me").expect(401);
+  await history().expect(200, []);
+  await book(1).expect(201);
+  await history(admin).expect(200, []);
+  await history(admin).query({ userId }).expect(400);
+});
+
+test("history scopes both statuses, retains original prices and orders by time then ID descending", async () => {
+  const first = (await book(1).expect(201)).body;
+  await cancel(first.id).expect(200);
+  await update({ ticketPricePaise: 100 }).expect(200);
+  const second = (await book(1).expect(201)).body;
+  await book(1, admin).expect(201);
+  vi.setSystemTime(now.getTime() + 1000);
+  const latest = (await book(1).expect(201)).body;
+  const { code, name, venue, category, startsAt } = details;
+  const event = { code, name, venue, category, startsAt };
+  await history().expect(200, [
+    { ...latest, event },
+    { ...second, event },
+    { ...first, status: "CANCELLED", event },
+  ]);
+  const other = (await history(admin).expect(200)).body;
+  expect(other).toHaveLength(1);
+  expect(other[0].userId).not.toBe(userId);
+});
