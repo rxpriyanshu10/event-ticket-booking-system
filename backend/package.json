@@ -10,6 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "npm run build && node --env-file-if-exists=.env dist/server.js",
+    "demo": "npm run build && node --env-file-if-exists=.env dist/create-demo.js",
     "admin:create": "npm run build && node --env-file-if-exists=.env dist/create-admin.js",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -1,10 +1,14 @@
+import { Client } from "pg";
 import { expect, test } from "vitest";
 import { openTestDatabase } from "./database.js";
 import { seedDemo } from "../src/demo.js";
 
 test("demo creates varied upcoming events once and preserves existing inventory", async () => {
   const { db, eventPrefix, cleanup } = await openTestDatabase();
+  const lock = new Client({ connectionString: process.env.TEST_DATABASE_URL });
   try {
+    await lock.connect();
+    await lock.query("SELECT pg_advisory_lock(418192)");
     const start = Date.now();
     await seedDemo(db, eventPrefix);
     const where = { code: { startsWith: eventPrefix } };
@@ -22,6 +26,6 @@ test("demo creates varied upcoming events once and preserves existing inventory"
     expect(await db.event.count({ where })).toBe(events.length);
     expect((await db.event.findUniqueOrThrow({ where: { id } })).availableSeats).toBe(99);
   } finally {
-    await cleanup();
+    try { await cleanup(); } finally { await lock.end(); }
   }
 });
