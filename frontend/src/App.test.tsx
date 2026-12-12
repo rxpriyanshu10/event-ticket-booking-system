@@ -274,3 +274,63 @@ test("reserve conflict explains stale availability and reloads inventory", async
   await screen.findByRole("button", { name: "Sold out" });
   expect(screen.queryByText(/Booking confirmed/)).toBeNull();
 });
+
+const pastOrder = {
+  id: 21,
+  userId: 8,
+  eventId: 2,
+  event: show,
+  status: "CONFIRMED",
+  tickets: 2,
+  unitPricePaise: 9550,
+  totalPaise: "19100",
+  bookedAt: "2026-01-01T12:00:00Z",
+};
+test("history preserves cancelled and past orders and confirms eligible cancellation once", async () => {
+  let cancelled = false;
+  const http = visit((path, init) => {
+    if (path === "/api/bookings/21/cancel" && init.method === "POST") {
+      cancelled = true;
+      return json({ ...pastOrder, status: "CANCELLED" });
+    }
+    if (path !== "/api/bookings/me") return json([]);
+    return json([
+      { ...pastOrder, status: cancelled ? "CANCELLED" : "CONFIRMED" },
+      { ...pastOrder, id: 22, status: "CANCELLED" },
+      {
+        ...pastOrder,
+        id: 23,
+        event: { ...show, startsAt: "2020-01-01T00:00:00Z" },
+      },
+    ]);
+  }, "/bookings");
+  await screen.findByText(/#21/);
+  expect(screen.getAllByText(show.name)).toHaveLength(3);
+  expect(screen.getAllByText(/₹95.50/)).toHaveLength(3);
+  expect(screen.getAllByText("₹191")).toHaveLength(3);
+  expect(screen.getAllByText(/5:30 pm IST/i)).toHaveLength(3);
+  expect(screen.getAllByText("CONFIRMED")).toHaveLength(2);
+  click("Cancel booking");
+  expect(cancelled).toBe(false);
+  click("Confirm cancellation");
+  await waitFor(() => expect(screen.getAllByText("CANCELLED")).toHaveLength(2));
+  expect(screen.queryByText("Cancel booking")).toBeNull();
+  expect(screen.getAllByText("₹191")).toHaveLength(3);
+  expect(
+    http.mock.calls.filter(([url]) => url.endsWith("/cancel")),
+  ).toHaveLength(1);
+});
+test("history retries errors and handles empty data", async () => {
+  let release!: (r: Response) => void;
+  let tries = 0;
+  visit(
+    () =>
+      ++tries === 1 ? new Promise<Response>((r) => (release = r)) : json([]),
+    "/bookings",
+  );
+  await screen.findByText("Loading bookings…");
+  release(json({ error: "History unavailable" }, 500));
+  await screen.findByText("History unavailable");
+  click("Retry");
+  await screen.findByText("No bookings yet");
+});
