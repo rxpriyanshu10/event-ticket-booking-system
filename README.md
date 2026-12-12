@@ -94,6 +94,17 @@ We multiply using JavaScript BigInt and send `totalPaise` as a base-10 JSON stri
 The other integer fields fit safely in JSON numbers. Decimal arithmetic would add
 conversion work without improving precision for whole paise.
 
+### Transaction order
+
+Booking uses a Prisma interactive transaction at PostgreSQL's default Read Committed
+isolation. A conditional Prisma decrement with RETURNING can protect the seat count
+and return a price. A timestamp supplied before that statement can become stale
+while it waits. Instead, a parameterized SELECT FOR UPDATE locks the event first.
+The app samples its UTC clock immediately after acquiring the lock and requires
+that instant to precede the start. This is the eligibility and booking time, not
+the later commit time. The lock protects the price and seats through the decrement
+and booking insert. A failed insert rolls back the decrement.
+
 ## Local PostgreSQL
 
 We chose native PostgreSQL for fast, repeatable local tests without depending on
