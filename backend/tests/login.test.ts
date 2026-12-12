@@ -62,3 +62,23 @@ test("incorrect passwords and unknown accounts produce the same 401", async () =
     await cleanup();
   }
 });
+
+test.each([
+  ["missing email", { password: randomUUID() }],
+  ["missing password", { email: "visitor@example.test" }],
+  ["invalid email", { email: "invalid", password: randomUUID() }],
+  ["short password", { email: "visitor@example.test", password: "short" }],
+  ["unexpected role", { email: "visitor@example.test", password: randomUUID(), role: "ADMIN" }],
+  ["malformed JSON", "{"],
+] as const)("login rejects %s", async (_, body) => {
+  const { db, cleanup } = await openTestDatabase();
+  try {
+    vi.stubEnv("JWT_SECRET", randomBytes(32).toString("hex"));
+    const response = await request(createApp(db)).post("/api/auth/login").type("json").send(body);
+    expect(response.status).toBe(400);
+    expect(response.body).toStrictEqual({ error: expect.any(String) });
+  } finally {
+    vi.unstubAllEnvs();
+    await cleanup();
+  }
+});
