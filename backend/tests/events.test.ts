@@ -134,3 +134,61 @@ test("listing includes only future events, even sold out, ordered by instant the
   await ordinaryUser();
   await list().expect(200, [first, second, late]);
 });
+
+const search = (query: object) =>
+  api.get("/api/events/search").auth(token, { type: "bearer" }).query(query);
+
+test("search requires authentication and shares listing boundaries and ordering", async () => {
+  await api.get("/api/events/search").expect(401);
+  const future = (await create({ ...event(), availableSeats: 0 }).expect(201)).body;
+  await create({ ...event("PAST"), startsAt: "2030-01-01T00:01:00Z" }).expect(201);
+  await create({ ...event("STARTED"), startsAt: "2030-01-01T00:02:00Z" }).expect(201);
+  vi.setSystemTime(new Date("2030-01-01T00:02:00Z"));
+  await ordinaryUser();
+  await search({}).expect(200, [future]);
+  await search({ name: "winter" }).expect(200, [future]);
+});
+
+test("search combines literal name and venue fragments with exact category regardless of case", async () => {
+  const match = (await create({ ...event(), name: "Winter 50%_Show" }).expect(201)).body;
+  await create({ ...event("NAME"), name: "Summer" }).expect(201);
+  await create({ ...event("VENUE"), venue: "Garden" }).expect(201);
+  await create({ ...event("CATEGORY"), category: "Music Fest" }).expect(201);
+  await search({ name: "iNTe", venue: "UE h", category: "mUsIc" }).expect(200, [match]);
+  await search({ name: "%_" }).expect(200, [match]);
+  await search({ category: "mus" }).expect(200, []);
+  await search({ name: "winter", maxPricePaise: 0 }).expect(200, []);
+});
+
+test("search price bounds include both endpoints and work individually", async () => {
+  const free = (await create({ ...event("F"), ticketPricePaise: 0 }).expect(201)).body;
+  const full = (await create(event()).expect(201)).body;
+  await search({ minPricePaise: 19999 }).expect(200, [full]);
+  await search({ maxPricePaise: 0 }).expect(200, [free]);
+  await search({ minPricePaise: 0, maxPricePaise: 19999 }).expect(200, [free, full]);
+});
+
+test("search uses inclusive India calendar days with individual bounds", async () => {
+  const rows = [];
+  for (const [i, startsAt] of [
+    "2030-01-01T18:29:59.999Z", "2030-01-01T18:30:00Z",
+    "2030-01-02T18:29:59.999Z", "2030-01-02T18:30:00Z",
+  ].entries()) {
+    rows.push((await create({ ...event(String(i)), startsAt }).expect(201)).body);
+  }
+  const day = "2030-01-02";
+  await search({ startDate: day, endDate: day }).expect(200, rows.slice(1, 3));
+  await search({ startDate: day }).expect(200, rows.slice(1));
+  await search({ endDate: day }).expect(200, rows.slice(0, 3));
+});
+
+test.each([
+  { minPricePaise: 101, maxPricePaise: 100 },
+  { startDate: "2030-01-03", endDate: "2030-01-02" },
+  { endDate: "2030-02-30" },
+  { minPricePaise: -1 },
+  { maxPricePaise: max + 1 },
+  { minPricePaise: "1.5" },
+])("search rejects invalid filters %j", async (query) => {
+  await search(query).expect(400);
+});
