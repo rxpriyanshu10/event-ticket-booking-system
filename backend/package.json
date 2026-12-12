@@ -13,6 +13,7 @@
     "demo": "npm run build && node --env-file-if-exists=.env dist/create-demo.js",
     "admin:create": "npm run build && node --env-file-if-exists=.env dist/create-admin.js",
     "test": "vitest run",
+    "coverage": "vitest run --coverage.enabled --coverage.include=src/**/*.ts --coverage.exclude=src/generated/** --coverage.exclude=src/**/*.test.* --coverage.exclude=src/setup.ts --coverage.reporter=text --coverage.reporter=json-summary --coverage.reporter=json",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
@@ -21,6 +22,7 @@
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "@vitest/coverage-v8": "5.1.2",
     "prisma": "7.10.1",
     "supertest": "7.3.2",
     "typescript": "7.0.2",
