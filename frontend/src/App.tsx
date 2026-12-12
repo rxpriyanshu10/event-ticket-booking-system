@@ -1,3 +1,4 @@
+import { Discover } from "./Discover";
 import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, NavLink } from "react-router-dom";
 import {
@@ -120,7 +121,7 @@ function Workspace({ logout }: { logout: () => void }) {
       </header>
       <main className="wrap">
         <Routes>
-          <Route path="/" element={<h1>Upcoming events</h1>} />
+          <Route path="/" element={<Discover />} />
           <Route path="*" element={<Navigate replace to="/" />} />
         </Routes>
       </main>
