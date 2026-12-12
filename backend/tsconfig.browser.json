@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/browser",
+    "noEmit": false
+  },
+  "include": ["tests/browser.ts"]
+}

@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "npm run build && tsc -p ../backend/tsconfig.browser.json && playwright test"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.1",
