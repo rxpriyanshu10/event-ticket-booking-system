@@ -122,6 +122,12 @@ test("manage, discover, reserve and release inventory across roles", async ({
     );
     await admin.keyboard.press("Escape");
     await row(admin).getByText("Edit").click();
+    await fill(admin, "Starts (IST)", date + "T21:00");
+    await button(admin, "Save event").click();
+    await expect(admin.getByRole("alert")).toContainText(
+      "Confirmed bookings prevent rescheduling",
+    );
+    await fill(admin, "Starts (IST)", date + "T20:00");
     await fill(admin, "Price ₹", "999");
     await button(admin, "Save event").click();
     await expect(row(admin)).toContainText("₹999");
