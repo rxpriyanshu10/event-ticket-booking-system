@@ -208,3 +208,69 @@ test("search ignores slower results and rejects fractional paise", async () => {
   await screen.findByText(/two decimal places/);
   expect(screen.queryByText(show.name)).toBeNull();
 });
+
+test.each([
+  [19999, 2, "₹399.98"],
+  [0, 3, "Free"],
+  [2147483647, 2147483647, "₹46,11,68,60,14,13,24,206.09"],
+])(
+  "reserve tickets with exact totals at %i paise",
+  async (price, qty, total) => {
+    const tickets = Number(qty);
+    const event = { ...show, ticketPricePaise: price, availableSeats: tickets };
+    let finish!: (r: Response) => void;
+    const http = visit((path) =>
+      path.endsWith("/book")
+        ? new Promise<Response>((r) => (finish = r))
+        : json([event]),
+    );
+    await screen.findByText(show.name);
+    click("Book");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(show.name)).toBeVisible();
+    for (const n of [0, 1.5, tickets + 1]) {
+      fill("Tickets", String(n));
+      expect(
+        dialog.getByRole("button", { name: "Confirm booking" }),
+      ).toBeDisabled();
+    }
+    fill("Tickets", String(qty));
+    expect(dialog.getByLabelText("Total")).toHaveTextContent(String(total));
+    click("Confirm booking");
+    expect(dialog.getByRole("button", { name: "Booking…" })).toBeDisabled();
+    expect(screen.queryByText(/Booking confirmed/)).toBeNull();
+    await waitFor(() => expect(finish).toBeDefined());
+    const calls = http.mock.calls.filter(
+      ([url]) => url === "/api/events/2/book",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]?.method).toBe("POST");
+    expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ tickets });
+    finish(
+      json(
+        { id: 5, totalPaise: String(BigInt(tickets) * BigInt(Number(price))) },
+        201,
+      ),
+    );
+    await screen.findByText(/Booking confirmed/);
+    await waitFor(() =>
+      expect(
+        http.mock.calls.filter(([url]) => url === "/api/events"),
+      ).toHaveLength(2),
+    );
+  },
+);
+test("reserve conflict explains stale availability and reloads inventory", async () => {
+  let count = 0;
+  visit((path) =>
+    path.endsWith("/book")
+      ? json({ error: "Insufficient seats" }, 409)
+      : json([{ ...show, availableSeats: count++ ? 0 : 2 }]),
+  );
+  await screen.findByText(show.name);
+  click("Book");
+  click("Confirm booking");
+  await screen.findByText("Insufficient seats");
+  await screen.findByRole("button", { name: "Sold out" });
+  expect(screen.queryByText(/Booking confirmed/)).toBeNull();
+});
