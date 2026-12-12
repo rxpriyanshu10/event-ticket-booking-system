@@ -33,3 +33,27 @@ test("registers an ordinary user with a protected password and returns only publ
     await cleanup();
   }
 });
+
+test.each(["sequential", "concurrent"])("%s duplicate registration preserves one account", async (mode) => {
+  const { db, email, cleanup } = await openTestDatabase();
+  const register = (address: string) =>
+    request(app).post("/api/auth/register").send({ email: address, password: randomUUID() });
+
+  try {
+    const variant = `  ${email.toUpperCase()}  `;
+    const responses = mode === "concurrent"
+      ? await Promise.all([register(email), register(variant)])
+      : [await register(email), await register(variant)];
+
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(responses.find((r) => r.status === 409)?.body).toEqual({
+      error: "Email already registered",
+    });
+    const users = await db.user.findMany({ where: { email }, select: { id: true, email: true } });
+    expect(users).toEqual([
+      { id: responses.find((r) => r.status === 201)?.body.id, email },
+    ]);
+  } finally {
+    await cleanup();
+  }
+});
