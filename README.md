@@ -1,10 +1,9 @@
 # Event Ticket Booking System
 
-This Incubyte TDD assessment will let users discover events, book tickets and
-cancel eligible bookings. Administrators will manage events and seat availability.
-
-The backend currently implements registration and login. The test suite exercises
-the Express app directly with Supertest and an isolated PostgreSQL database.
+This Incubyte TDD assessment currently supports registration, login, event discovery
+and administrator event management. The test suite exercises the Express app
+directly with Supertest and an isolated PostgreSQL database. Booking, cancellation
+and the frontend are pending.
 
 ## Development
 
@@ -33,7 +32,56 @@ Invalid payloads return 400.
 Send the token in `Authorization: Bearer <token>`. The API checks the HS256 signature,
 expiration and user ID. Tokens last one hour and omit roles. Mount protected routes
 after the authentication middleware in `createApp` to use `res.locals.userId`.
-Only the tests mount a protected route at this stage.
+Event writes look up the current role in PostgreSQL on every request. A missing or
+invalid token returns 401. A signed-in user without admin privileges receives 403
+on writes.
+
+## Event API
+
+All six routes require a bearer token. The four writes require an administrator.
+
+| Method and path | Behaviour |
+| --- | --- |
+| `POST /api/events` | Create an event from all seven fields below. Returns 201 and the event including its generated integer ID. |
+| `GET /api/events` | Return a JSON array of upcoming events in ascending start time and then ID order. |
+| `GET /api/events/search` | Filter the same collection. Empty results return 200 and an empty array. |
+| `PUT /api/events/:id` | Replace all six metadata fields. Omit `availableSeats` or the request fails. Returns the updated event. |
+| `DELETE /api/events/:id` | Delete the event and return 204. |
+| `POST /api/events/:id/add-seats` | Send only `{"seats": 10}` with a positive integer. Returns the updated event. |
+
+Example creation body
+
+```json
+{
+  "code": "JAZZ-42",
+  "name": "Evening Jazz",
+  "venue": "Blue Hall",
+  "category": "Music",
+  "startsAt": "2030-12-20T19:30:00+05:30",
+  "ticketPricePaise": 19999,
+  "availableSeats": 120
+}
+```
+
+- The currency is INR. All API and storage amounts are integer **paise**.
+  For example, 19999 means ₹199.99. Prices and available seats each range from
+  0 to 2,147,483,647. The conditional database increment prevents overflow.
+- Text is trimmed and required. Codes are uppercased before insertion or update.
+  Invalid input returns 400, missing events 404 and duplicate codes or additions
+  exceeding the inventory limit 409.
+- Submit future ISO 8601 timestamps with `Z` or an explicit offset. PostgreSQL stores
+  instants at millisecond precision. Responses use UTC. Only events starting strictly
+  after the query time appear, including sold-out events.
+- Search combines all supplied filters with AND. Use `name` or `venue` for
+  case-insensitive literal substrings and `category` for case-insensitive exact
+  matching. `minPricePaise` and `maxPricePaise` include both bounds.
+  `startDate` and `endDate` are inclusive YYYY-MM-DD calendar dates in India
+  (Asia/Kolkata, UTC+05:30). The interval starts at local midnight and excludes
+  midnight following the end date. Either bound can stand alone. Inverted ranges
+  return 400. Without filters, search matches the listing.
+
+Before adding bookings, revisit deletion and rescheduling to preserve history
+and protect confirmed reservations. No booking records or cascades exist yet.
 
 ## Local PostgreSQL
 
@@ -62,7 +110,9 @@ Remove-Item Env:NODE_ENV
 ```
 
 Test connections require `TEST_DATABASE_URL`. The test helper checks the connected
-role and database before deleting only the user with its generated test email.
+role and database before deleting only the user with its generated test email
+and events with its unique code prefix. Event collection fixtures take a
+test-only advisory lock so parallel suites do not see each other's events.
 
 The app requires a private `JWT_SECRET` containing 32 cryptographically random bytes
 encoded as 64 hex characters. From `backend`, append one to the ignored local file
@@ -110,3 +160,5 @@ and proposal review. OpenAI Codex inspected the local environment and helped set
 TypeScript, Vitest, database provisioning, Prisma and the Express test boundary.
 I also used Codex to write and run the authentication tests, implement registration,
 login and token verification, and check database isolation and cleanup.
+I used Codex to investigate the Effect advisory, test a scoped dependency update,
+and develop admin provisioning and event operations through incremental tests.
