@@ -1,3 +1,4 @@
+import { Poster } from "./Poster";
 import { Book } from "./Book";
 import { useState } from "react";
 import { Search } from "./Search";
@@ -30,7 +31,10 @@ export function Discover() {
   const active = events.data?.find((item) => item.id === selected);
   return (
     <>
-      <h1>Upcoming events</h1>
+      <div className="intro">
+        <small>Discover</small>
+        <h1>Upcoming events</h1>
+      </div>
       <Search change={change} />
       {notice.text && (
         <p role={notice.error ? "alert" : "status"}>{notice.text}</p>
@@ -78,6 +82,7 @@ function Card({ event, book }: { event: Show; book: () => void }) {
   return (
     <article className="card">
       <div className="poster">
+        <Poster category={event.category} seed={event.name} />
         <span>{event.category}</span>
       </div>
       <div className="p-5">
@@ -96,7 +101,11 @@ function Card({ event, book }: { event: Show; book: () => void }) {
             {started ? (
               <p>Booking closed</p>
             ) : (
-              <p className="availability">
+              <p
+                className={
+                  "availability " + (!seats ? "none" : seats <= 10 ? "low" : "")
+                }
+              >
                 {seats} {seats === 1 ? "seat" : "seats"} left
               </p>
             )}

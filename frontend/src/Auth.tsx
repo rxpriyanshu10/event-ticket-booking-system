@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Star, Music2, Ticket } from "lucide-react";
 import { api } from "./api";
 import { Brand } from "./App";
 
@@ -28,6 +28,15 @@ export function Auth({
           <br />
           Experience.
         </h1>
+        <div aria-hidden="true" className="stubs">
+          <div>
+            <Music2 />
+          </div>
+          <div>
+            <Ticket />
+          </div>
+          <Star />
+        </div>
       </aside>
       <form
         noValidate

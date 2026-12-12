@@ -63,7 +63,7 @@ export function Search({ change }: { change: (path: string) => void }) {
         )}
       </div>
       {expanded && (
-        <div className="grid gap-3 mt-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-3 mt-4 grid-cols-2 lg:grid-cols-6">
           {filters.map(([key, label, type]) => (
             <label key={key}>
               {label}
