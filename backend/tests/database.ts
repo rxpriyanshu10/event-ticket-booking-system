@@ -39,17 +39,21 @@ export async function openTestDatabase() {
   }
 
   const email = `registration-${randomUUID()}@example.test`;
+  const otherEmail = `other-${email}`;
   const eventPrefix = randomUUID().toUpperCase() + "-";
   return {
     db,
     email,
+    otherEmail,
     eventPrefix,
     async cleanup() {
       try {
         await db.$transaction(async (tx) => {
           await verify(tx);
-          await tx.event.deleteMany({ where: { code: { startsWith: eventPrefix } } });
-          await tx.user.deleteMany({ where: { email } });
+          const events = { code: { startsWith: eventPrefix } };
+          await tx.booking.deleteMany({ where: { event: events } });
+          await tx.event.deleteMany({ where: events });
+          await tx.user.deleteMany({ where: { email: { in: [email, otherEmail] } } });
         });
       } finally {
         await db.$disconnect();

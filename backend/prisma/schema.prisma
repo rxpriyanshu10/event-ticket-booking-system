@@ -14,19 +14,42 @@ enum Role {
 }
 
 model User {
-  id           Int    @id @default(autoincrement())
-  email        String @unique
+  id           Int       @id @default(autoincrement())
+  email        String    @unique
   passwordHash String
-  role         Role   @default(USER)
+  role         Role      @default(USER)
+  bookings     Booking[]
 }
 
 model Event {
-  id               Int      @id @default(autoincrement())
-  code             String   @unique
+  id               Int       @id @default(autoincrement())
+  code             String    @unique
   name             String
   venue            String
   category         String
-  startsAt         DateTime @db.Timestamptz(3)
+  startsAt         DateTime  @db.Timestamptz(3)
   ticketPricePaise Int
   availableSeats   Int
+  bookings         Booking[]
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+model Booking {
+  id             Int           @id @default(autoincrement())
+  userId         Int
+  eventId        Int
+  tickets        Int
+  unitPricePaise Int
+  totalPaise     BigInt
+  bookedAt       DateTime      @db.Timestamptz(3)
+  status         BookingStatus @default(CONFIRMED)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  event          Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@index([eventId, status])
+  @@index([userId, bookedAt, id])
 }

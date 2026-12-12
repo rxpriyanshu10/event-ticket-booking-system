@@ -83,6 +83,17 @@ Example creation body
 Before adding bookings, revisit deletion and rescheduling to preserve history
 and protect confirmed reservations. No booking records or cascades exist yet.
 
+## Booking amounts
+
+Bookings store the unit price at purchase as well as the total, so a subsequent
+event price change cannot rewrite either amount. PostgreSQL checks that tickets
+are positive, unit price is nonnegative and the total matches the product.
+The largest possible product is 2,147,483,647² = 4,611,686,014,132,420,609 paise.
+It fits a signed PostgreSQL bigint but exceeds JavaScript's safe integer range.
+We multiply using JavaScript BigInt and send `totalPaise` as a base-10 JSON string.
+The other integer fields fit safely in JSON numbers. Decimal arithmetic would add
+conversion work without improving precision for whole paise.
+
 ## Local PostgreSQL
 
 We chose native PostgreSQL for fast, repeatable local tests without depending on
