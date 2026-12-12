@@ -1,9 +1,9 @@
 # Event Ticket Booking System
 
-This Incubyte TDD assessment currently supports registration, login, event discovery
-and administrator event management. The test suite exercises the Express app
-directly with Supertest and an isolated PostgreSQL database. Booking, cancellation
-and the frontend are pending.
+This Incubyte TDD assessment implements registration, login, event discovery,
+administrator event management, ticket booking, history and cancellation.
+Supertest exercises the Express API against an isolated PostgreSQL database.
+The frontend is pending.
 
 ## Development
 
@@ -17,6 +17,41 @@ npm run typecheck
 ```
 
 After the database setup below, run `npm test` or `npm run test:watch`.
+Run `npm start` from `backend` to compile and start the API on
+`http://127.0.0.1:3000`. Set `PORT` to change the port. Stop it with Ctrl+C.
+
+## Frontend API reference
+
+Use JSON under `/api`. Send `Authorization: Bearer <token>` except on register
+and login. All protected routes can return 401. Admin routes can also return
+403. Errors have shape `{ error: string }`. Malformed JSON or invalid input
+can return 400. Unexpected server failures return 500.
+
+| Method and path relative to /api | Request | Success | Other expected errors |
+| --- | --- | --- | --- |
+| POST /auth/register | email, password | 201 { id, email, role } | 400, 409 duplicate |
+| POST /auth/login | email, password | 200 { token } | 400, 401 invalid credentials |
+| POST /events (admin) | Event without id | 201 Event | 400, 409 code |
+| GET /events | none | 200 Event[] | — |
+| GET /events/search | query fields below | 200 Event[] | 400 filters |
+| PUT /events/:id (admin) | Event without id or availableSeats | 200 Event | 400, 404, 409 code or reschedule |
+| DELETE /events/:id (admin) | none | 204 empty | 400, 404, 409 confirmed bookings |
+| POST /events/:id/add-seats (admin) | { seats } | 200 Event | 400, 404, 409 capacity |
+| POST /events/:id/book | { tickets } | 201 Booking | 400, 404, 409 started or insufficient seats |
+| GET /bookings/me | no query parameters | 200 HistoryItem[] | 400 query supplied |
+| POST /bookings/:id/cancel | none | 200 Booking | 400, 404 missing or inaccessible, 409 started or cancelled |
+
+IDs are positive integers. Event fields are shown in the creation example below.
+Booking contains `id`, `userId`, `eventId`, `tickets`, `unitPricePaise` (number),
+`totalPaise` (string), `bookedAt` (UTC ISO timestamp) and `status` (CONFIRMED or
+CANCELLED). HistoryItem adds `event: { code, name, venue, category, startsAt }`.
+History includes both statuses, newest timestamp first, then highest ID.
+The server derives ownership from the token, including for administrators.
+
+Use a JSON integer from 1 to 2,147,483,647 for tickets. Booking and cancellation
+close at the start instant. Each successful POST to book creates a separate
+reservation. Check history before retrying an uncertain submission. Cancellation
+applies to the complete booking and restores its original quantity exactly once.
 
 ## Authentication
 
@@ -201,3 +236,5 @@ I also used Codex to write and run the authentication tests, implement registrat
 login and token verification, and check database isolation and cleanup.
 I used Codex to investigate the Effect advisory, test a scoped dependency update,
 and develop admin provisioning and event operations through incremental tests.
+I used Codex for transaction design, PostgreSQL lock and rollback tests, booking
+and cancellation implementation, event history policies and server verification.

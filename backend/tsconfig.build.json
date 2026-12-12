@@ -5,5 +5,5 @@
     "outDir": "dist",
     "noEmit": false
   },
-  "include": ["src/create-admin.ts"]
+  "include": ["src/create-admin.ts", "src/server.ts"]
 }

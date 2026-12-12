@@ -8,7 +8,9 @@
     }
   },
   "scripts": {
-    "admin:create": "tsc -p tsconfig.admin.json && node --env-file-if-exists=.env dist/create-admin.js",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "npm run build && node --env-file-if-exists=.env dist/server.js",
+    "admin:create": "npm run build && node --env-file-if-exists=.env dist/create-admin.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
