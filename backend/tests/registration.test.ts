@@ -99,3 +99,17 @@ test("accepts an eight-character password", async () => {
 test("tests cannot start the app with the default development connection", () => {
   expect(() => createApp()).toThrow("Tests must supply an isolated database");
 });
+
+test("JSON parser rejects oversized and unsupported bodies as safe client errors", async () => {
+  const { db, cleanup, email } = await openTestDatabase();
+  try {
+    const app = createApp(db);
+    await request(app).post("/api/auth/register").send({ email, password: "x".repeat(110000) })
+      .expect(413, { error: "Request body too large" });
+    await request(app).post("/api/auth/login").set("Content-Type", "application/json; charset=iso-8859-1")
+      .send("{}").expect(415, { error: "Unsupported encoding" });
+    expect(await db.user.count({ where: { email } })).toBe(0);
+  } finally {
+    await cleanup();
+  }
+});
