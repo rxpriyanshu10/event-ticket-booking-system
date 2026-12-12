@@ -78,7 +78,20 @@ export function eventRoutes(db: PrismaClient) {
     if (!id.success) return res.status(400).json({ error: "Invalid event ID" });
     const input = metadata.safeParse(req.body);
     if (!input.success) return res.status(400).json(invalid(input.error));
-    const event = await db.event.update({ where: { id: id.data }, data: input.data });
+    const event = await db.$transaction(async (tx) => {
+      const locked = await lockEvent(tx, id.data);
+      if (!locked) return null;
+      if (locked.startsAt.getTime() !== input.data.startsAt.getTime()) {
+        const confirmed = await tx.booking.findFirst({
+          where: { eventId: id.data, status: "CONFIRMED" },
+          select: { id: true },
+        });
+        if (confirmed) return "reserved";
+      }
+      return tx.event.update({ where: { id: id.data }, data: input.data });
+    });
+    if (!event) return res.status(404).json({ error: "Event not found" });
+    if (event === "reserved") return res.status(409).json({ error: "Confirmed bookings prevent rescheduling" });
     return res.json(event);
   });
 
