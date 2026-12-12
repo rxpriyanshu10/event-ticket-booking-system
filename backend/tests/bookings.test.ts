@@ -363,3 +363,42 @@ test.each([true, false])("rescheduling and booking respect lock order, booking f
   expect((await current()).startsAt.toISOString()).toBe(bookFirst ? details.startsAt : revisedStart);
   await inventory(3, [1]);
 });
+
+test("deletion blocks confirmed reservations even with cancelled history", async () => {
+  const first = (await book(1).expect(201)).body;
+  await book(2).expect(201);
+  await cancel(first.id).expect(200);
+  await remove().expect(409);
+  expect(await bookings()).toHaveLength(2);
+  await inventory(3, [2]);
+});
+
+test("deletion archives cancelled-only history, reserves its code and closes every event operation", async () => {
+  const first = (await book(2).expect(201)).body;
+  await cancel(first.id).expect(200);
+  const before = (await history().expect(200)).body;
+  await remove().expect(204);
+  for (const path of ["/api/events", "/api/events/search?name=show"]) {
+    await api.get(path).auth(owner, { type: "bearer" }).expect(200, []);
+  }
+  await book(1).expect(404);
+  await update({ name: "New title" }).expect(404);
+  await add(1).expect(404);
+  await remove().expect(404);
+  await cancel(first.id).expect(409);
+  await api.post("/api/events").auth(admin, { type: "bearer" })
+    .send({ ...details, availableSeats: 1 }).expect(409);
+  await history().expect(200, before);
+  await inventory(3, []);
+});
+
+test.each([true, false])("deletion competes with a first booking, booking first = %s", async (bookFirst) => {
+  const results = await compete(bookFirst ? [book(1), remove()] : [remove(), book(1)]);
+  expect(results.map((r) => r.status)).toEqual(bookFirst ? [201, 409] : [204, 404]);
+  if (bookFirst) {
+    await inventory(3, [1]);
+  } else {
+    expect(await db.event.findUnique({ where: { id: eventId } })).toBeNull();
+    expect(await bookings()).toEqual([]);
+  }
+});
