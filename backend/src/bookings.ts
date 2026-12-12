@@ -56,6 +56,20 @@ function cancel(db: PrismaClient, userId: number, bookingId: number) {
 
 export function bookingRoutes(db: PrismaClient) {
   const router = express.Router();
+  router.get("/bookings/me", async (req, res) => {
+    if (Object.keys(req.query).length) {
+      return res.status(400).json({ error: "Booking history accepts no query parameters" });
+    }
+    const rows = await db.booking.findMany({
+      where: { userId: res.locals.userId },
+      orderBy: [{ bookedAt: "desc" }, { id: "desc" }],
+      include: {
+        event: { select: { code: true, name: true, venue: true, category: true, startsAt: true } },
+      },
+    });
+    return res.json(rows.map(serialize));
+  });
+
   router.post("/events/:id/book", express.json(), async (req, res) => {
     const eventId = id.safeParse(req.params.id);
     const input = order.safeParse(req.body);
