@@ -79,6 +79,13 @@ These results cover the operations exercised locally. The
 [Prisma 7 support matrix](https://www.prisma.io/docs/orm/v7/reference/supported-databases)
 lists PostgreSQL through version 18. Official support for 19 remains unconfirmed.
 
+Prisma 7.10.1's configuration package pins Effect 3.20.0. We found no application
+path decoding untrusted input through Effect's affected template literals.
+We tested a scoped override to 3.22.1 for
+[GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw).
+This departs from the upstream pin. Recheck generation, migrations and tests
+when upgrading Prisma and remove the override once the pin is patched.
+
 ## My AI Usage
 
 I used ChatGPT for requirements analysis, architecture evaluation, workflow design
