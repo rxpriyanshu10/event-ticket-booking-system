@@ -1,4 +1,4 @@
-import express, { type RequestHandler } from "express";
+import express, { type ErrorRequestHandler, type RequestHandler } from "express";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "./generated/prisma/client.js";
 
@@ -19,6 +19,8 @@ const newEvent = z.strictObject({
 // Prisma translates case-insensitive text comparisons to PostgreSQL ILIKE.
 const literal = text.transform((s) => s.replace(/[\\%_]/g, "\\$&"));
 const price = z.string().regex(/^\d+$/).transform(Number).pipe(quantity);
+const eventId = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(quantity);
+const metadata = newEvent.omit({ availableSeats: true });
 const filters = z.strictObject({
   name: literal.optional(),
   venue: literal.optional(),
@@ -65,15 +67,17 @@ export function eventRoutes(db: PrismaClient) {
   router.post("/", admin, express.json(), async (req, res) => {
     const input = newEvent.safeParse(req.body);
     if (!input.success) return res.status(400).json(invalid(input.error));
-    try {
-      const event = await db.event.create({ data: input.data });
-      return res.status(201).json(event);
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        return res.status(409).json({ error: "Event code already exists" });
-      }
-      throw error;
-    }
+    const event = await db.event.create({ data: input.data });
+    return res.status(201).json(event);
+  });
+
+  router.put("/:id", admin, express.json(), async (req, res) => {
+    const id = eventId.safeParse(req.params.id);
+    if (!id.success) return res.status(400).json({ error: "Invalid event ID" });
+    const input = metadata.safeParse(req.body);
+    if (!input.success) return res.status(400).json(invalid(input.error));
+    const event = await db.event.update({ where: { id: id.data }, data: input.data });
+    return res.json(event);
   });
 
   router.get(["/", "/search"], async (req, res) => {
@@ -97,5 +101,13 @@ export function eventRoutes(db: PrismaClient) {
     return res.json(events);
   });
 
+  const handleEventError: ErrorRequestHandler = (error, _req, res, next) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") return res.status(409).json({ error: "Event code already exists" });
+      if (error.code === "P2025") return res.status(404).json({ error: "Event not found" });
+    }
+    next(error);
+  };
+  router.use(handleEventError);
   return router;
 }
