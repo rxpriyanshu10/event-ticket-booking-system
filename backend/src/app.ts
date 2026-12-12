@@ -41,6 +41,12 @@ export function createApp(db = developmentDatabase()) {
   app.use("/api", bookingRoutes(db));
 
   const handleError: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error.type === "entity.too.large") {
+      return res.status(413).json({ error: "Request body too large" });
+    }
+    if (error.type === "charset.unsupported" || error.type === "encoding.unsupported") {
+      return res.status(415).json({ error: "Unsupported encoding" });
+    }
     if (error.type === "entity.parse.failed") {
       return res.status(400).json({ error: "Invalid JSON" });
     }
