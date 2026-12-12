@@ -25,6 +25,11 @@ export function createApp(db = developmentDatabase()) {
   const key = Buffer.from(secret, "hex");
   const app = express();
 
+  app.use("/api", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    res.set("X-Content-Type-Options", "nosniff");
+    next();
+  });
   app.use("/api/auth", authRoutes(db, key));
 
   // Register protected API routes after this boundary.
