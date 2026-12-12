@@ -1,3 +1,4 @@
+import { Book } from "./Book";
 import { useState } from "react";
 import { Search } from "./Search";
 import { useQuery } from "@tanstack/react-query";
@@ -24,10 +25,25 @@ export function useEvents(path = "/events") {
 export function Discover() {
   const [path, change] = useState("/events");
   const events = useEvents(path);
+  const [selected, select] = useState<number>();
+  const [notice, setNotice] = useState({ text: "", error: false });
+  const active = events.data?.find((item) => item.id === selected);
   return (
     <>
       <h1>Upcoming events</h1>
       <Search change={change} />
+      {notice.text && (
+        <p role={notice.error ? "alert" : "status"}>{notice.text}</p>
+      )}
+      {active && (
+        <Book
+          event={active}
+          finish={(text = "", error = false) => {
+            select(undefined);
+            setNotice({ text, error });
+          }}
+        />
+      )}
       {events.isPending ? (
         <p role="status">Loading events…</p>
       ) : events.isError ? (
@@ -42,14 +58,21 @@ export function Discover() {
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {events.data.map((event) => (
-            <Card key={event.id} event={event} />
+            <Card
+              book={() => {
+                setNotice({ text: "", error: false });
+                select(event.id);
+              }}
+              key={event.id}
+              event={event}
+            />
           ))}
         </div>
       )}
     </>
   );
 }
-function Card({ event }: { event: Show }) {
+function Card({ event, book }: { event: Show; book: () => void }) {
   const started = useStarted(event.startsAt);
   const seats = event.availableSeats;
   return (
@@ -78,7 +101,11 @@ function Card({ event }: { event: Show }) {
               </p>
             )}
           </div>
-          <button className="primary" disabled={started || !seats}>
+          <button
+            onClick={book}
+            className="primary"
+            disabled={started || !seats}
+          >
             {started ? "Started" : !seats ? "Sold out" : "Book"}
           </button>
         </footer>
