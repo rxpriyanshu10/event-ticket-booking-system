@@ -13,7 +13,7 @@ async function protectedApp() {
   app.get("/api/private", (_req, res) => {
     res.json({ userId: res.locals.userId });
   });
-  return { app, email, key, cleanup };
+  return { app, db, email, key, cleanup };
 }
 
 test("a bearer token from login establishes the registered user's identity", async () => {
@@ -53,6 +53,26 @@ test.each([
     const response = await req;
     expect(response.status).toBe(401);
     expect(response.body).toEqual({ error: "Unauthorized" });
+  } finally {
+    vi.unstubAllEnvs();
+    await cleanup();
+  }
+});
+
+test("me returns only the current public identity and rejects missing accounts", async () => {
+  const { app, db, email, cleanup } = await protectedApp();
+  try {
+    await request(app).get("/api/auth/me").expect(401);
+    const credentials = { email, password: randomUUID() };
+    const { body: user } = await request(app).post("/api/auth/register").send(credentials).expect(201);
+    const login = await request(app).post("/api/auth/login").send(credentials).expect(200);
+    const me = () => request(app).get("/api/auth/me")
+      .set("Authorization", `Bearer ${login.body.token}`);
+    await me().expect(200, { id: user.id, email, role: "USER" });
+    await db.user.update({ where: { email }, data: { role: "ADMIN" } });
+    await me().expect(200, { id: user.id, email, role: "ADMIN" });
+    await db.user.delete({ where: { email } });
+    await me().expect(401);
   } finally {
     vi.unstubAllEnvs();
     await cleanup();
