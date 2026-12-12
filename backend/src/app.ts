@@ -21,6 +21,10 @@ const registration = z.strictObject({
 });
 
 export function createApp(db = developmentDatabase()) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || !/^[a-f0-9]{64}$/i.test(secret)) {
+    throw new Error("JWT_SECRET must encode 32 random bytes as 64 hex characters");
+  }
   const app = express();
 
   app.post("/api/auth/register", express.json(), async (req, res) => {

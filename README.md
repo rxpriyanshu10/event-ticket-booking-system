@@ -48,6 +48,15 @@ Remove-Item Env:NODE_ENV
 Test connections require `TEST_DATABASE_URL`. The test helper checks the connected
 role and database before deleting only the user with its generated test email.
 
+The app requires a private `JWT_SECRET` containing 32 cryptographically random bytes
+encoded as 64 hex characters. From `backend`, append one to the ignored local file
+after provisioning. Tests use temporary keys. Never share the file or reuse the key
+across environments.
+
+```sh
+node -e "const fs=require('node:fs'); if (!Object.hasOwn(require('node:util').parseEnv(fs.readFileSync('.env','utf8')), 'JWT_SECRET')) fs.appendFileSync('.env','\nJWT_SECRET='+require('node:crypto').randomBytes(32).toString('hex')+'\n')"
+```
+
 We retained PostgreSQL 19.0 locally after Prisma 7.10.1 passed migration, query,
 unique constraint, transaction commit and rollback, and targeted cleanup checks.
 These results cover the operations exercised locally. The

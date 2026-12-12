@@ -1,9 +1,14 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { verify } from "argon2";
 import request from "supertest";
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { openTestDatabase } from "./database.js";
+
+beforeEach(() => {
+  vi.stubEnv("JWT_SECRET", randomBytes(32).toString("hex"));
+});
+afterEach(() => { vi.unstubAllEnvs(); });
 
 test("registers an ordinary user with a protected password and returns only public fields", async () => {
   const { db, email, cleanup } = await openTestDatabase();
