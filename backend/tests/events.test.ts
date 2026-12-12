@@ -111,3 +111,26 @@ test.each(["sequential", "concurrent"])("%s normalized code conflict", async (mo
   expect(responses.find((r) => r.status === 409)?.body.error).toMatch(/code/i);
   expect(await fixture.db.event.count({ where: { code: event().code } })).toBe(1);
 });
+
+async function ordinaryUser() {
+  await fixture.db.user.update({ where: { id: userId }, data: { role: "USER" } });
+}
+
+const list = () => api.get("/api/events").auth(token, { type: "bearer" });
+
+test("listing requires authentication and an empty collection returns 200", async () => {
+  await api.get("/api/events").expect(401);
+  await ordinaryUser();
+  await list().expect(200, []);
+});
+
+test("listing includes only future events, even sold out, ordered by instant then ID", async () => {
+  const late = (await create(event("LATE")).expect(201)).body;
+  const first = (await create({ ...event("Z"), startsAt: "2030-01-01T00:30:00.001Z", availableSeats: 0 }).expect(201)).body;
+  const second = (await create({ ...event("A"), startsAt: first.startsAt }).expect(201)).body;
+  await create({ ...event("STARTED"), startsAt: "2030-01-01T00:30:00Z" }).expect(201);
+  await create({ ...event("PAST"), startsAt: "2030-01-01T00:29:59Z" }).expect(201);
+  vi.setSystemTime(new Date("2030-01-01T00:30:00Z"));
+  await ordinaryUser();
+  await list().expect(200, [first, second, late]);
+});
