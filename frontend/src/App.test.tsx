@@ -100,3 +100,59 @@ test("a rejected session returns to login and clears the token", async () => {
   await screen.findByText(/Session expired/);
   expect(sessionStorage.getItem("eventline")).toBeNull();
 });
+
+const show = {
+  id: 2,
+  code: "SUN",
+  name: "Sunset Sessions",
+  category: "Music",
+  venue: "The Courtyard",
+  startsAt: "2099-02-05T14:00:00.000Z",
+  ticketPricePaise: 19999,
+  availableSeats: 8,
+};
+function visit(handler: Parameters<typeof open>[1], path = "/", role = "USER") {
+  sessionStorage.setItem("eventline", "verified");
+  return open(path, handler, role);
+}
+test("discover shows venue, India time, price, seats and disables unavailable events", async () => {
+  visit(() =>
+    json([
+      show,
+      { ...show, id: 3, name: "Full", availableSeats: 0, ticketPricePaise: 0 },
+      { ...show, id: 4, name: "Past", startsAt: "2000-01-01T00:00:00Z" },
+    ]),
+  );
+  await screen.findByText(show.name);
+  expect(screen.getAllByText(show.category)).toHaveLength(3);
+  expect(screen.getAllByText(show.venue)).toHaveLength(3);
+  expect(screen.getAllByText(/7:30 pm IST/i).length).toBeGreaterThan(0);
+  expect(screen.getByText("8 seats left")).toBeVisible();
+  expect(screen.getAllByText("₹199.99").length).toBeGreaterThan(0);
+  expect(screen.getByText("Free")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Book" })).toBeEnabled();
+  for (const name of ["Sold out", "Started"])
+    expect(screen.getByRole("button", { name })).toBeDisabled();
+});
+test("discover tracks a start boundary on an open page", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(show.startsAt).getTime() - 500);
+  visit(() => json([show]));
+  await screen.findByRole("button", { name: "Book" });
+  vi.setSystemTime(new Date(show.startsAt));
+  expect(await screen.findByRole("button", { name: "Started" })).toBeDisabled();
+});
+test("discover loads, explains failure and can retry into an empty list", async () => {
+  let release!: (r: Response) => void;
+  let tries = 0;
+  visit(() =>
+    ++tries === 1
+      ? new Promise<Response>((resolve) => (release = resolve))
+      : json([]),
+  );
+  await screen.findByText("Loading events…");
+  release(json({ error: "Events unavailable" }, 500));
+  await screen.findByText("Events unavailable");
+  click("Retry");
+  await screen.findByText("No upcoming events");
+});
