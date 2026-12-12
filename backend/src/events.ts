@@ -16,6 +16,30 @@ const newEvent = z.strictObject({
   availableSeats: quantity,
 });
 
+// Prisma translates case-insensitive text comparisons to PostgreSQL ILIKE.
+const literal = text.transform((s) => s.replace(/[\\%_]/g, "\\$&"));
+const price = z.string().regex(/^\d+$/).transform(Number).pipe(quantity);
+const filters = z.strictObject({
+  name: literal.optional(),
+  venue: literal.optional(),
+  category: literal.optional(),
+  minPricePaise: price.optional(),
+  maxPricePaise: price.optional(),
+  startDate: z.iso.date().optional(),
+  endDate: z.iso.date().optional(),
+}).refine(({ minPricePaise, maxPricePaise }) =>
+  minPricePaise === undefined || maxPricePaise === undefined || minPricePaise <= maxPricePaise,
+  "Minimum price exceeds maximum price",
+).refine(({ startDate, endDate }) => !startDate || !endDate || startDate <= endDate,
+  "Start date exceeds end date",
+);
+
+function indiaMidnight(day: string, nextDay = false) {
+  const midnight = new Date(`${day}T00:00:00+05:30`);
+  if (nextDay) midnight.setUTCDate(midnight.getUTCDate() + 1);
+  return midnight;
+}
+
 function requireAdmin(db: PrismaClient): RequestHandler {
   return async (_req, res, next) => {
     const user = await db.user.findUnique({
@@ -52,9 +76,22 @@ export function eventRoutes(db: PrismaClient) {
     }
   });
 
-  router.get("/", async (_req, res) => {
+  router.get(["/", "/search"], async (req, res) => {
+    const input = filters.safeParse(req.path === "/" ? {} : req.query);
+    if (!input.success) return res.status(400).json(invalid(input.error));
+    const { name, venue, category, minPricePaise, maxPricePaise, startDate, endDate } = input.data;
     const events = await db.event.findMany({
-      where: { startsAt: { gt: new Date() } },
+      where: {
+        name: name && { contains: name, mode: "insensitive" },
+        venue: venue && { contains: venue, mode: "insensitive" },
+        category: category && { equals: category, mode: "insensitive" },
+        ticketPricePaise: { gte: minPricePaise, lte: maxPricePaise },
+        startsAt: {
+          gt: new Date(),
+          gte: startDate ? indiaMidnight(startDate) : undefined,
+          lt: endDate ? indiaMidnight(endDate, true) : undefined,
+        },
+      },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     });
     return res.json(events);
