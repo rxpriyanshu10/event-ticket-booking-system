@@ -29,6 +29,14 @@ export function createApp(db = developmentDatabase()) {
 
   // Register protected API routes after this boundary.
   app.use("/api", authenticate(key));
+  app.get("/api/auth/me", async (_req, res) => {
+    const user = await db.user.findUnique({
+      where: { id: res.locals.userId },
+      select: { id: true, email: true, role: true },
+    });
+    if (!user) return res.status(401).json({ error: "Unauthorized" });
+    return res.json(user);
+  });
   app.use("/api/events", eventRoutes(db));
   app.use("/api", bookingRoutes(db));
 

@@ -3,7 +3,10 @@
 This Incubyte TDD assessment implements registration, login, event discovery,
 administrator event management, ticket booking, history and cancellation.
 Supertest exercises the Express API against an isolated PostgreSQL database.
-The frontend is pending.
+The supporting authenticated GET /api/auth/me returns { id, email, role } from
+the database, or 401 for an invalid session or missing account. This extra route
+lets a refreshed browser display current permissions without changing login or
+embedding roles in signed tokens. Each administrative write still checks the database.
 
 ## Development
 
