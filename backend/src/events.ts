@@ -52,5 +52,13 @@ export function eventRoutes(db: PrismaClient) {
     }
   });
 
+  router.get("/", async (_req, res) => {
+    const events = await db.event.findMany({
+      where: { startsAt: { gt: new Date() } },
+      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    });
+    return res.json(events);
+  });
+
   return router;
 }
