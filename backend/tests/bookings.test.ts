@@ -340,3 +340,26 @@ test("history scopes both statuses, retains original prices and orders by time t
   expect(other).toHaveLength(1);
   expect(other[0].userId).not.toBe(userId);
 });
+
+const revisedStart = "2030-06-02T12:00:00.000Z";
+
+test("rescheduling protects confirmed bookings but allows metadata, prices and changes after cancellation", async () => {
+  const reservation = (await book(1).expect(201)).body;
+  await update({ startsAt: revisedStart, name: "Rejected" }).expect(409);
+  expect((await current()).name).toBe(details.name);
+  await update({ name: "New name", ticketPricePaise: 1, startsAt: "2030-06-01T15:31:00+05:30" }).expect(200);
+  expect((await current()).ticketPricePaise).toBe(1);
+  expect((await bookings())[0].totalPaise).toBe(19999n);
+  await cancel(reservation.id).expect(200);
+  await update({ startsAt: revisedStart }).expect(200);
+  expect((await current()).startsAt.toISOString()).toBe(revisedStart);
+  expect((await bookings())[0].status).toBe("CANCELLED");
+});
+
+test.each([true, false])("rescheduling and booking respect lock order, booking first = %s", async (bookFirst) => {
+  const move = update({ startsAt: revisedStart });
+  const responses = await compete(bookFirst ? [book(1), move] : [move, book(1)]);
+  expect(responses.map((r) => r.status)).toEqual(bookFirst ? [201, 409] : [200, 201]);
+  expect((await current()).startsAt.toISOString()).toBe(bookFirst ? details.startsAt : revisedStart);
+  await inventory(3, [1]);
+});
