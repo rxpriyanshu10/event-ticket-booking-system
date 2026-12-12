@@ -1,0 +1,236 @@
+import { randomBytes } from "node:crypto";
+import { SignJWT } from "jose";
+import { Client } from "pg";
+import request, { type Response } from "supertest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { createApp } from "../src/app.js";
+import { openTestDatabase } from "./database.js";
+
+const now = new Date("2030-06-01T10:00:00.000Z");
+const start = new Date(now.getTime() + 60000);
+const max = 2_147_483_647;
+let db: Awaited<ReturnType<typeof openTestDatabase>>["db"];
+let gate: Client;
+let api: ReturnType<typeof request>;
+let eventId: number;
+let userId: number;
+let owner: string;
+let admin: string;
+let details: { code: string; name: string; venue: string; category: string; ticketPricePaise: number; startsAt: string };
+
+beforeEach(async ({ onTestFinished }) => {
+  const fixture = await openTestDatabase();
+  db = fixture.db;
+  gate = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    try {
+      await fixture.cleanup();
+    } finally {
+      await gate.end();
+    }
+  });
+  await gate.connect();
+  await gate.query("SELECT pg_advisory_lock(418192)");
+  vi.setSystemTime(now);
+  const key = randomBytes(32);
+  vi.stubEnv("JWT_SECRET", key.toString("hex"));
+  api = request(createApp(db));
+  async function identity(email: string, role: "USER" | "ADMIN") {
+    const user = await db.user.create({ data: { email, role, passwordHash: "disabled" } });
+    const token = await new SignJWT().setProtectedHeader({ alg: "HS256" })
+      .setSubject(String(user.id)).setExpirationTime("1h").sign(key);
+    return { id: user.id, token };
+  }
+  const user = await identity(fixture.email, "USER");
+  userId = user.id;
+  owner = user.token;
+  admin = (await identity(fixture.otherEmail, "ADMIN")).token;
+  details = {
+    code: fixture.eventPrefix + "SHOW", venue: "Stage", name: "Show", category: "Concert",
+    ticketPricePaise: 19999, startsAt: start.toISOString(),
+  };
+  eventId = (await db.event.create({ data: { ...details, availableSeats: 3 } })).id;
+});
+
+const book = (tickets: unknown, token = owner, id = eventId) =>
+  api.post(`/api/events/${id}/book`).auth(token, { type: "bearer" }).send({ tickets });
+const bookings = () => db.booking.findMany({ where: { eventId }, orderBy: { id: "asc" } });
+const current = () => db.event.findUniqueOrThrow({ where: { id: eventId } });
+const add = (seats: number) =>
+  api.post(`/api/events/${eventId}/add-seats`).auth(admin, { type: "bearer" }).send({ seats });
+const update = (change: object) =>
+  api.put(`/api/events/${eventId}`).auth(admin, { type: "bearer" }).send({ ...details, ...change });
+const remove = () => api.delete(`/api/events/${eventId}`).auth(admin, { type: "bearer" });
+
+async function inventory(capacity: number, confirmed: number[]) {
+  const rows = (await bookings()).filter((row) => row.status === "CONFIRMED");
+  expect(rows.map((row) => row.tickets).sort()).toEqual([...confirmed].sort());
+  for (const row of rows) {
+    expect(row.totalPaise).toBe(BigInt(row.unitPricePaise) * BigInt(row.tickets));
+  }
+  expect((await current()).availableSeats + rows.reduce((sum, row) => sum + row.tickets, 0)).toBe(capacity);
+}
+
+test("booking persists a confirmed reservation and deducts inventory as one operation", async () => {
+  const response = await book(2);
+  expect(response.status).toBe(201);
+  const expected = {
+    id: expect.any(Number), userId, eventId, tickets: 2, unitPricePaise: 19999,
+    totalPaise: "39998", bookedAt: now.toISOString(), status: "CONFIRMED",
+  };
+  expect(response.body).toEqual(expected);
+  expect(await bookings()).toEqual([{ ...expected, id: response.body.id, bookedAt: now, totalPaise: 39998n }]);
+  await inventory(3, [2]);
+  await book(1).expect(201);
+  await inventory(3, [2, 1]);
+  await book(1).expect(409);
+  await inventory(3, [2, 1]);
+});
+
+test.each([0, max])("booking multiplies the maximum quantity exactly at price %i", async (price) => {
+  await db.event.update({ where: { id: eventId }, data: { availableSeats: max, ticketPricePaise: price } });
+  const response = await book(max).expect(201);
+  expect(response.body.totalPaise).toBe(price === 0 ? "0" : "4611686014132420609");
+  expect((await bookings())[0].totalPaise).toBe(BigInt(response.body.totalPaise));
+  await inventory(max, [max]);
+});
+
+test("booking rejects invalid quantities and unauthorized or missing resources without side effects", async () => {
+  const path = `/api/events/${eventId}/book`;
+  await api.post(path).send({ tickets: 1 }).expect(401);
+  await book(1, owner, max).expect(404);
+  await book(1, owner, 0).expect(400);
+  for (const value of [undefined, null, true, "2", 0, -1, 1.5, max + 1, [], {}]) {
+    await book(value).expect(400);
+  }
+  await api.post(path).auth(owner, { type: "bearer" }).type("json").send("{").expect(400);
+  await api.post(path).auth(owner, { type: "bearer" }).send({ tickets: 1, userId: 1 }).expect(400);
+  expect((await book(4).expect(409)).body.error).toMatch(/seat/i);
+  expect(await bookings()).toEqual([]);
+  await inventory(3, []);
+});
+
+test("booking closes exactly at the event start", async () => {
+  vi.setSystemTime(start.getTime() - 1);
+  await book(1).expect(201);
+  for (const offset of [0, 1]) {
+    vi.setSystemTime(start.getTime() + offset);
+    expect((await book(1).expect(409)).body.error).toMatch(/start/i);
+  }
+  await inventory(3, [1]);
+});
+
+// Hold the event until each HTTP request is visibly queued on a PostgreSQL lock.
+// Enqueue in order so races exercise both orderings without wall-clock sleeps.
+async function compete(requests: PromiseLike<Response>[], advance?: () => void) {
+  const pending: Promise<Response>[] = [];
+  let finished = false;
+  let queued = 0;
+  await gate.query("BEGIN");
+  try {
+    await gate.query('SELECT id FROM "Event" WHERE id = $1 FOR UPDATE', [eventId]);
+    for (const req of requests) {
+      pending.push(Promise.resolve(req).finally(() => { finished = true; }));
+      const deadline = performance.now() + 3000;
+      while (!finished) {
+        await gate.query("SELECT pg_stat_clear_snapshot()");
+        const result = await gate.query(`
+          WITH RECURSIVE blocked(pid) AS (
+            SELECT pg_backend_pid()
+            UNION
+            SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid = ANY(pg_blocking_pids(a.pid))
+            WHERE a.datname = current_database()
+          )
+          SELECT count(*)::int - 1 AS waiting FROM blocked
+        `);
+        if (result.rows[0].waiting >= pending.length) {
+          queued = pending.length;
+          break;
+        }
+        if (performance.now() > deadline) throw new Error("Database contenders did not queue");
+      }
+      if (finished) break;
+    }
+    advance?.();
+  } finally {
+    await gate.query("ROLLBACK");
+    await Promise.allSettled(pending);
+  }
+  const responses = await Promise.all(pending);
+  expect(queued, `blocked requests before release, HTTP results: ${responses.map((r) => r.status)}`).toBe(requests.length);
+  return responses;
+}
+
+test.each([
+  [1, 2, 1], [2, 4, 2], [4, 4, 4],
+])("booking contention with %i seats and %i requests", async (capacity, demand, successes) => {
+  await db.event.update({ where: { id: eventId }, data: { availableSeats: capacity } });
+  const responses = await compete(Array.from({ length: demand }, (_, i) => book(1, i % 2 ? admin : owner)));
+  expect(responses.filter((r) => r.status === 201)).toHaveLength(successes);
+  expect(responses.filter((r) => r.status === 409)).toHaveLength(demand - successes);
+  const rows = await bookings();
+  expect(rows).toHaveLength(successes);
+  expect(rows.every((r) => r.totalPaise === 19999n)).toBe(true);
+  await inventory(capacity, Array(successes).fill(1));
+});
+
+test("booking and seat addition preserve both writes", async () => {
+  const results = await compete([book(2), add(5)]);
+  expect(results.map((r) => r.status)).toEqual([201, 200]);
+  await inventory(8, [2]);
+});
+
+test.each([true, false])("booking locks a consistent price, change first = %s", async (changeFirst) => {
+  const price = update({ ticketPricePaise: 200 });
+  const results = await compete(changeFirst ? [price, book(2)] : [book(2), price]);
+  expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+  const [row] = await bookings();
+  expect(row.unitPricePaise).toBe(changeFirst ? 200 : 19999);
+  expect((await current()).ticketPricePaise).toBe(200);
+  await inventory(3, [2]);
+});
+
+test("booking waiting for the event lock rechecks eligibility at the start", async () => {
+  const [response] = await compete([book(1)], () => vi.setSystemTime(start));
+  expect(response.status).toBe(409);
+  await inventory(3, []);
+});
+
+// A sequence records that the trigger saw the first write even after rollback.
+// DDL is confined to the verified test DB and the trigger only fires for this event.
+async function failSecondWrite(operation: "insert" | "restore", send: () => PromiseLike<Response>) {
+  const insert = operation === "insert";
+  const target = insert ? 'INSERT ON "Booking"' : 'UPDATE ON "Event"';
+  const column = insert ? 'NEW."eventId"' : 'NEW.id';
+  const condition = insert
+    ? '(SELECT "availableSeats" = 1 FROM "Event" WHERE id = NEW."eventId")'
+    : 'EXISTS (SELECT FROM "Booking" WHERE "eventId" = NEW.id AND status = \'CANCELLED\')';
+  const name = `probe_${eventId}`;
+  await gate.query(`
+    CREATE SEQUENCE ${name};
+    CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF ${condition} THEN PERFORM nextval('${name}'); END IF;
+      RAISE EXCEPTION 'test-only second write failure';
+    END $$;
+    CREATE TRIGGER ${name} BEFORE ${target}
+      FOR EACH ROW WHEN (${column} = ${eventId}) EXECUTE FUNCTION ${name}();
+  `);
+  try {
+    const result = await send();
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({ error: "Internal server error" });
+    expect((await gate.query(`SELECT is_called FROM ${name}`)).rows[0].is_called).toBe(true);
+  } finally {
+    await gate.query(`DROP TRIGGER ${name} ON ${insert ? '"Booking"' : '"Event"'};
+      DROP FUNCTION ${name}(); DROP SEQUENCE ${name};`);
+  }
+}
+
+test("booking insertion failure rolls back the observed inventory deduction", async () => {
+  await failSecondWrite("insert", () => book(2));
+  expect(await bookings()).toEqual([]);
+  await inventory(3, []);
+});
