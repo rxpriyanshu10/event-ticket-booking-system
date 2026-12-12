@@ -78,3 +78,22 @@ test("me returns only the current public identity and rejects missing accounts",
     await cleanup();
   }
 });
+
+test("token, private history and authentication errors forbid caching and content sniffing", async () => {
+  const { app, email, cleanup } = await protectedApp();
+  try {
+    const credentials = { email, password: randomUUID() };
+    await request(app).post("/api/auth/register").send(credentials).expect(201);
+    const login = await request(app).post("/api/auth/login").send(credentials).expect(200);
+    const history = await request(app).get("/api/bookings/me")
+      .set("Authorization", `Bearer ${login.body.token}`).expect(200);
+    const rejection = await request(app).get("/api/auth/me").expect(401);
+    for (const response of [login, history, rejection]) {
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    }
+  } finally {
+    vi.unstubAllEnvs();
+    await cleanup();
+  }
+});
