@@ -1,4 +1,4 @@
-# Event Ticket Booking System
+# Eventline · Event Ticket Booking System
 
 This Incubyte TDD assessment implements registration, login, event discovery,
 administrator event management, ticket booking, history and cancellation.
@@ -22,6 +22,94 @@ npm run typecheck
 After the database setup below, run `npm test` or `npm run test:watch`.
 Run `npm start` from `backend` to compile and start the API on
 `http://127.0.0.1:3000`. Set `PORT` to change the port. Stop it with Ctrl+C.
+
+## Eventline web app
+
+After provisioning and migrating both local databases and starting the API,
+open a second terminal from the repository root.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the local URL Vite prints (normally http://localhost:5173). Register and
+then log in. Vite forwards /api to 127.0.0.1:3000. Use the default API port or
+update the proxy in frontend/vite.config.ts. The production build expects the
+same origin, with /api routed to Express and browser routes falling back to
+index.html. No frontend secret or host-specific build setting is needed.
+
+### Optional demonstration
+
+Run `npm run demo` from backend to add nine fictional events to the verified
+local development database. Dates start three days ahead. A seven-day period
+number in each code permits a fresh lineup each week. Existing codes are
+skipped, so running it again in the same period preserves inventory and edits.
+It never runs at startup. To manage events, follow **Provision an administrator**
+below, then log in with that account. The dashboard manages the same upcoming
+collection as discovery. It does not offer past-event management.
+
+### Verification
+
+Install both packages and generate Prisma as described above. Run backend tests
+from backend. From frontend use the following commands.
+
+```sh
+npm test
+npm run typecheck
+npm run build
+npx playwright install chromium
+npm run e2e
+```
+
+Vitest and React Testing Library exercise user interactions with mocked HTTP.
+Playwright builds the client and a separate server fixture, then runs Chromium
+at 1440 × 960 and 390 × 844 in America/New_York. No development server is used.
+The fixture requires the guarded local test database, takes the shared event
+fixture lock and serves the build and API together on a random loopback port.
+It uses disposable accounts, a fresh signing key and a unique event prefix.
+Cleanup rechecks the database before deleting owned records. Browser captures
+are written to ignored frontend/test-results. Run the suite with both local
+databases configured and migrated, without overriding connection variables.
+
+### Client decisions
+
+- React Router separates public forms and protected screens. A session-scoped
+  TanStack Query cache shares inventory across screens. Search waits 250 ms,
+  keys each request by its URL and aborts superseded reads. Writes refresh
+  affected records. Component state handles forms and pending submissions.
+- Memory-only tokens would lose login on reload. Session storage supports reloads
+  within a tab, without long-lived local storage. Scripts on the origin can
+  read the bearer token, so XSS remains a risk. Avoid untrusted scripts and
+  rendered HTML. Authorization headers are explicitly attached to API calls.
+  HttpOnly cookies would reduce token extraction risk but require changing the
+  server and handling CSRF for automatically sent credentials. Logout removes
+  the tab token and discards the cache. A copied token remains usable until expiry.
+  Protected 401 responses send the user back to login.
+- Prices entered as INR are parsed by decimal digits into bounded integer
+  paise. Totals use BigInt, including history strings. Indian calendar filters
+  go to the server unchanged. Admin inputs use +05:30 and display uses
+  Asia/Kolkata. Local timers update eligibility, with final checks at the server.
+  If a booking request loses its response, inspect My bookings before retrying.
+- Category artwork uses original inline SVG. Fonts and icons ship locally.
+
+### Browser evidence
+
+![Upcoming events in Eventline](docs/screenshots/desktop-discover.png)
+
+The [screenshot directory](docs/screenshots) contains desktop and mobile
+captures of registration, login, discovery, search, booking, history,
+administration and creation from the isolated Playwright run. The events
+are fictional fixtures. IDs and dates change on subsequent runs.
+
+On 13 December 2026 with Node 22.21.1 and PostgreSQL 19, the backend passed
+116 tests and the frontend passed 18. Both Chromium workflows passed,
+including keyboard focus restoration, 403 authorization, deletion and rescheduling conflicts,
+inventory restoration and historical pricing. Both builds and TypeScript
+checks passed. Full and production npm audits reported zero known vulnerabilities
+for each package. Both databases matched the schema and all four migration
+checksums. Neither contained any users, events or bookings after verification.
 
 ## Frontend API reference
 
@@ -241,3 +329,6 @@ I used Codex to investigate the Effect advisory, test a scoped dependency update
 and develop admin provisioning and event operations through incremental tests.
 I used Codex for transaction design, PostgreSQL lock and rollback tests, booking
 and cancellation implementation, event history policies and server verification.
+Codex also assisted with the session identity endpoint, optional demo command,
+React components, original category illustrations, component and Playwright
+tests, screenshot review, keyboard focus correction and verification.
