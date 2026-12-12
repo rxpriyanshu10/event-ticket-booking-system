@@ -8,7 +8,7 @@
     }
   },
   "scripts": {
-    "admin:create": "tsc --noEmit false --outDir dist && node --env-file-if-exists=.env dist/src/create-admin.js",
+    "admin:create": "tsc -p tsconfig.admin.json && node --env-file-if-exists=.env dist/create-admin.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
