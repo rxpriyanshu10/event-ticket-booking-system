@@ -34,9 +34,9 @@ Checked the four-page Event Ticket Booking System kata against the code, tests a
 | Fresh original repository after receipt, no copying | Single root 6aa25e5 dated 12 Dec 2026 22:54:52 IST, original foundation tree and project-specific history | No reuse observed. Candidate must confirm receipt timing and originality |
 | AI co-authors with two blank lines | Git message and trailer scan, first four commits credit both tools | Format verified. Human confirmation needed for any additional tool use |
 | README explanation, setup, screenshots | [README](../README.md), isolated checkout and 16 captures | Pass |
-| My AI Usage, workflow reflection and interview discussion | README section and representative commits | Personal reflection and interview preparation pending |
+| My AI Usage, workflow reflection and interview discussion | [Candidate reflection](../README.md#my-ai-usage) and representative commits | Reflection included. Interview discussion remains with the candidate |
 | Actual test report | [Results](test-report.md) and compact JSON | Pass |
-| Every AI chat in native format or public share link under prompts/ | [Inventory](../prompts/README.md) | Pending final sync, privacy review and separate ChatGPT history |
+| Every AI chat in native format or public share link under prompts/ | [Inventory](../prompts/README.md) | Partial. Codex requires final sync and privacy review. The candidate excluded the separate ChatGPT conversation |
 | Public repository or verified bundle link | [Release checklist](submission.md) | Pending candidate choice and submission |
 
 ## Optional and project-specific

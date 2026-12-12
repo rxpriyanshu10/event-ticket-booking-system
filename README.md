@@ -267,13 +267,25 @@ The test database client was shared in `326b85d`, and authentication moved out o
 
 ## My AI Usage
 
-I used ChatGPT for requirements analysis, architecture alternatives, acceptance criteria, workflow design and proposal review. I used OpenAI Codex for environment inspection, incremental implementation, test execution, debugging, refactoring, database verification, browser inspection and documentation.
+Throughout this assessment, I used ChatGPT and OpenAI Codex collaboratively rather than treating AI as a one-step code generation tool.
 
-The first cycles used individual reviews of the failing tests and implementation commits. Later I authorized batches within explicit boundaries. The workflow kept the test-first sequence, checked that failures came from the intended behaviour, reran regressions and classified already-passing cases separately. Infrastructure failures were investigated separately from business failures.
+ChatGPT helped me break down the requirements, evaluate architectural alternatives, define acceptance criteria and review the implementation reports. Codex was primarily responsible for implementation, test execution, debugging and maintaining the repository.
+
+Initially, I followed a highly controlled workflow where each Red and Green phase was reviewed separately. As the project progressed, I recognized that this introduced considerable overhead. I transitioned to feature-based development batches while retaining genuine test-first development, separate commits and regression verification.
+
+One of the most valuable aspects of this process was understanding that a working implementation is not necessarily a correct implementation under all conditions. Booking concurrency, transaction rollback, cancellation and inventory overflow required more careful reasoning than ordinary CRUD operations.
+
+The dependency advisory and PostgreSQL compatibility questions also demonstrated the importance of distinguishing verified runtime behaviour from assumptions and documented compatibility.
+
+This assessment reinforced my understanding that effective AI-assisted development requires clear requirements, meaningful tests, critical evaluation of generated solutions and accountability for the resulting code. AI accelerated implementation, but its suggestions and reported results still needed to be evaluated against the actual requirements and engineering evidence.
+
+### How the work was verified
+
+Codex also assisted with environment setup, refactoring and documentation. The development workflow distinguished failures caused by missing behaviour from setup errors and recorded already-passing examples as regression coverage.
 
 Verification included database lock observations, injected transaction failures, clean installation from lockfiles and browser tests against a real API. For example, the first UI flows passed before a focused keyboard assertion showed that closing a dialog lost focus. The subsequent change closed it before DOM removal. A QA test also exposed the oversized JSON response being classified as a server failure.
 
-**Candidate reflection pending.** Add your own assessment of how AI changed your workflow, a suggestion you questioned and what you learned. [Conversation inventory and final synchronization](prompts/README.md).
+The [conversation archive](prompts/README.md) covers Codex only. I chose not to include the separate ChatGPT conversation or a share link.
 
 ## Known limitations
 
