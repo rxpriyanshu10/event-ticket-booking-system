@@ -47,3 +47,15 @@ export function useStarted(iso: string) {
   }, [iso]);
   return started;
 }
+
+export function paise(value: string) {
+  if (!/^\d+(\.\d{1,2})?$/.test(value))
+    throw new Error(
+      "Enter a nonnegative INR amount with up to two decimal places.",
+    );
+  const [whole, part = ""] = value.split(".");
+  const amount = Number(whole + part.padEnd(2, "0"));
+  if (!Number.isSafeInteger(amount) || amount > 2147483647)
+    throw new Error("Price exceeds ₹2,14,74,836.47.");
+  return amount;
+}

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Search } from "./Search";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, MapPin } from "lucide-react";
 import { api } from "./api";
@@ -20,10 +22,12 @@ export function useEvents(path = "/events") {
   });
 }
 export function Discover() {
-  const events = useEvents();
+  const [path, change] = useState("/events");
+  const events = useEvents(path);
   return (
     <>
       <h1>Upcoming events</h1>
+      <Search change={change} />
       {events.isPending ? (
         <p role="status">Loading events…</p>
       ) : events.isError ? (
@@ -32,7 +36,9 @@ export function Discover() {
           <button onClick={() => events.refetch()}>Retry</button>
         </div>
       ) : events.data.length === 0 ? (
-        <p className="empty">No upcoming events</p>
+        <p className="empty">
+          {path === "/events" ? "No upcoming events" : "No matching events"}
+        </p>
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {events.data.map((event) => (
