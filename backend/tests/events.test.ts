@@ -192,3 +192,55 @@ test.each([
 ])("search rejects invalid filters %j", async (query) => {
   await search(query).expect(400);
 });
+
+function metadata() {
+  const { availableSeats, ...details } = event();
+  return details;
+}
+
+const update = (id: number, body: object) =>
+  api.put(`/api/events/${id}`).auth(token, { type: "bearer" }).send(body);
+
+test("PUT replaces all metadata, retains its own code and preserves inventory", async () => {
+  const { id } = (await create(event()).expect(201)).body;
+  const changes = {
+    ...metadata(), name: "Summer", venue: "Red Hall", category: "Drama",
+    startsAt: "2030-02-01T00:00:00.000Z", ticketPricePaise: 0,
+  };
+  await update(id, changes).expect(200, { ...changes, id, availableSeats: 30 });
+  const next = { ...changes, code: event("NEXT").code, ticketPricePaise: 22500 };
+  await update(id, { ...next, code: next.code.toLowerCase() }).expect(200);
+  await list().expect(200, [{ ...next, id, availableSeats: 30 }]);
+});
+
+test("PUT conflicts leave the original event intact", async () => {
+  const original = (await create(event()).expect(201)).body;
+  const other = (await create(event("OTHER")).expect(201)).body;
+  const response = await update(original.id, { ...metadata(), code: other.code.toLowerCase() });
+  expect(response.status).toBe(409);
+  expect(response.body.error).toMatch(/code/i);
+  await list().expect(200, [original, other]);
+});
+
+test("PUT rejects inventory writes, missing fields, invalid prices and past starts", async () => {
+  const original = (await create(event()).expect(201)).body;
+  for (const change of [
+    { availableSeats: 42 }, { venue: undefined }, { ticketPricePaise: -1 }, { startsAt: now },
+  ]) {
+    await update(original.id, { ...metadata(), ...change }).expect(400);
+  }
+  await list().expect(200, [original]);
+});
+
+test("PUT distinguishes missing and invalid IDs", async () => {
+  await update(max, metadata()).expect(404, { error: "Event not found" });
+  await update(max + 1, metadata()).expect(400);
+});
+
+test("PUT requires a current admin", async () => {
+  const original = (await create(event()).expect(201)).body;
+  await api.put(`/api/events/${original.id}`).send(metadata()).expect(401);
+  await ordinaryUser();
+  await update(original.id, { ...metadata(), name: "Changed" }).expect(403);
+  await list().expect(200, [original]);
+});
