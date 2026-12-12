@@ -108,6 +108,7 @@ test("manage, discover, reserve and release inventory across roles", async ({
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.soft(book).toBeFocused();
     await book.click();
     await fill(page, "Tickets", "2");
     await expect(page.getByLabel("Total")).toHaveText("₹1,798.50");
