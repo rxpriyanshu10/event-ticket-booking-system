@@ -1,3 +1,4 @@
+import { History } from "./History";
 import { Discover } from "./Discover";
 import { useState, useEffect } from "react";
 import { Routes, Route, Navigate, NavLink } from "react-router-dom";
@@ -121,6 +122,7 @@ function Workspace({ logout }: { logout: () => void }) {
       </header>
       <main className="wrap">
         <Routes>
+          <Route path="/bookings" element={<History />} />
           <Route path="/" element={<Discover />} />
           <Route path="*" element={<Navigate replace to="/" />} />
         </Routes>
