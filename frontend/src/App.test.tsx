@@ -414,3 +414,78 @@ test("management adds seats separately and confirms deletion with conflicts and 
   await screen.findByText("No upcoming events");
   expect(deletes).toBe(2);
 });
+
+test("QA: cancellation conflict reconciles status without losing a large original total", async () => {
+  let cancelled = false;
+  visit((path) => {
+    if (path.endsWith("/cancel")) {
+      cancelled = true;
+      return json({ error: "Booking already cancelled" }, 409);
+    }
+    return json([
+      {
+        ...pastOrder,
+        status: cancelled ? "CANCELLED" : "CONFIRMED",
+        tickets: 2147483647,
+        unitPricePaise: 2147483647,
+        totalPaise: "4611686014132420609",
+      },
+    ]);
+  }, "/bookings");
+  await screen.findByText("CONFIRMED");
+  click("Cancel booking");
+  click("Confirm cancellation");
+  await screen.findByText("Booking already cancelled");
+  await screen.findByText("CANCELLED");
+  expect(screen.queryByText("Cancel booking")).toBeNull();
+  expect(screen.getByText("₹46,11,68,60,14,13,24,206.09")).toBeVisible();
+});
+test("QA: a lost reservation response never confirms or automatically retries the purchase", async () => {
+  const http = visit((path) =>
+    path.endsWith("/book")
+      ? Promise.reject(new TypeError("offline"))
+      : json([show]),
+  );
+  await screen.findByText(show.name);
+  click("Book");
+  click("Confirm booking");
+  await screen.findByText(/Check the result before trying again/);
+  expect(screen.queryByText(/Booking confirmed/)).toBeNull();
+  await waitFor(() =>
+    expect(
+      http.mock.calls.filter(([path]) => path === "/api/events"),
+    ).toHaveLength(2),
+  );
+  expect(
+    http.mock.calls.filter(([path]) => path.endsWith("/book")),
+  ).toHaveLength(1);
+});
+test("QA: logout discards private history even while another account is loading", async () => {
+  let second = false;
+  visit(
+    (path) => {
+      if (path.endsWith("/login")) {
+        second = true;
+        return json({ token: "second" });
+      }
+      if (path.endsWith("/auth/me"))
+        return json(
+          second ? { ...user, id: 9, email: "second@example.test" } : user,
+        );
+      if (path.endsWith("/bookings/me"))
+        return second ? new Promise<Response>(() => {}) : json([pastOrder]);
+      return json([]);
+    },
+    "/bookings",
+    "",
+  );
+  await screen.findByText(/#21/);
+  click("Log out");
+  await screen.findByLabelText("Email");
+  fill("Email", "second@example.test");
+  fill("Password", secret);
+  click("Log in");
+  fireEvent.click(await screen.findByRole("link", { name: "My bookings" }));
+  await screen.findByText("Loading bookings…");
+  expect(screen.queryByText(/#21/)).toBeNull();
+});
